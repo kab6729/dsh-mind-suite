@@ -9,7 +9,20 @@
     "./service": "./lib/service.js",
     "./package.json": "./package.json"
   },
-  "files": ["lib", "cordis.patch.yml", "README.md", "docs"],
+  "files": [
+    "README.md",
+    "bin",
+    "cordis.patch.yml",
+    "docs",
+    "lib"
+  ],
   "license": "MIT",
-  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "bin": {
+    "mind-admin": "./bin/mind-admin.mjs"
+  }
 }

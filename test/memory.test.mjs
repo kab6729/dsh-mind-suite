@@ -5,11 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { MemoryService, DEFAULT_ENTRIES } from '../lib/service.js';
+import { buildTools } from '../lib/index.js';
 
 function setup() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mind-suite-test-'));
   const svc = new MemoryService({ dshHome: root });
-  svc.setConfig({ characterId: 'xiyue', entries: { ...DEFAULT_ENTRIES, other: { permissions: ['memory.read','memory.write','memory.share'], allowedScopes: ['entry','shared','system'] } } });
+  svc.setConfig({ characterId: 'xiyue', entries: { ...DEFAULT_ENTRIES, admin: { permissions: ['memory.read','memory.write','memory.share','memory.share.approve','memory.review','memory.admin'], allowedScopes: ['entry','shared','system','quarantine'] }, other: { permissions: ['memory.read','memory.write','memory.share'], allowedScopes: ['entry','shared','system'] } } });
   return { root, svc };
 }
 const main = { characterId: 'xiyue', entryId: 'dsh-main', actorId: 'owner', sessionId: 's1' };
@@ -134,7 +135,100 @@ test('concurrent writers from two processes both persist (file lock)', async () 
   assert.notEqual(id1, id2);
   const svc = new MemoryService({ dshHome: root });
   const cfg = JSON.parse(fs.readFileSync(svc.cfgFile(), 'utf8'));
-  assert.equal(svc.read(admin, { id: id1 }).record.content, 'parallel 1');
-  assert.equal(svc.read(admin, { id: id2 }).record.content, 'parallel 2');
+  assert.equal(svc.read(main, { id: id1 }).record.content, 'parallel 1');
+  assert.equal(svc.read(main, { id: id2 }).record.content, 'parallel 2');
   assert.equal(cfg.characterId, 'xiyue');
+});
+
+
+test('revise uses strict whitelist (cannot alter privacyScope/sourceEntryId/sensitivity/type)', () => {
+  const { svc } = setup();
+  const r = svc.remember(main, { content: 'revise original', ...base, sensitivity: 'normal', idempotencyKey: 'k-r' });
+  errCode(() => svc.revise(main, { id: r.record.id, expectedVersion: 1, patch: { privacyScope: 'shared', sourceEntryId: 'admin', sensitivity: 'normal', type: ['Identity'] }, reason: 'bad', idempotencyKey: 'k-rv-bad' }), 'E_VALIDATION');
+  const cur = svc.read(main, { id: r.record.id }).record;
+  assert.equal(cur.privacyScope, 'entry'); assert.equal(cur.sourceEntryId, 'dsh-main'); assert.equal(cur.sensitivity, 'normal'); assert.equal(cur.version, 1);
+  const ok = svc.revise(main, { id: r.record.id, expectedVersion: 1, patch: { content: 'revise corrected' }, reason: 'fix', idempotencyKey: 'k-rv-ok' });
+  assert.equal(ok.record.content, 'revise corrected'); assert.equal(ok.record.version, 2);
+});
+
+test('admin is not in defaults; admin entry requires explicit 0600 config', () => {
+  const { svc } = setup();
+  const fresh = new MemoryService({ dshHome: fs.mkdtempSync(path.join(os.tmpdir(), 'mind-admin-')) });
+  errCode(() => fresh.stats({ characterId: 'xiyue', entryId: 'admin', actorId: 'x', sessionId: 's' }), 'E_UNAUTHORIZED');
+  fresh.setConfig({ characterId: 'xiyue', entries: { admin: { permissions: ['memory.read','memory.admin'], allowedScopes: ['entry','shared','system','quarantine'] } } });
+  fs.chmodSync(fresh.cfgFile(), 0o644);
+  errCode(() => fresh.stats({ characterId: 'xiyue', entryId: 'admin', actorId: 'x', sessionId: 's' }), 'E_FORBIDDEN');
+  fs.chmodSync(fresh.cfgFile(), 0o600);
+  assert.equal(fresh.stats({ characterId: 'xiyue', entryId: 'admin', actorId: 'x', sessionId: 's' }).total, 0);
+  // default entries contain no admin
+  assert.equal(DEFAULT_ENTRIES.admin, undefined);
+  // tool layer exposes no admin-only tools
+  const names = buildTools(svc).map(x => x.name);
+  assert.ok(names.includes('mind_share_propose')); assert.ok(!names.includes('mind_share_approve')); assert.ok(!names.includes('mind_migration_review')); assert.ok(!names.includes('mind_update_sensitivity'));
+});
+
+test('recall uses filters + time decay + one-hop graph expansion (pure read)', () => {
+  const { svc } = setup();
+  const old = svc.remember(main, { content: 'nebula project note', ...base, tags: ['space'], createdAt: 1700000000000, idempotencyKey: 'k-old' }).record;
+  const recent = svc.remember(main, { content: 'nebula project note', ...base, tags: ['space'], idempotencyKey: 'k-recent' }).record;
+  const related = svc.remember(main, { content: 'unrelated wording', ...base, tags: ['other'], idempotencyKey: 'k-linked' }).record;
+  svc.relate(main, { fromId: recent.id, toId: related.id, relationType: 'related_to', weight: 0.8, idempotencyKey: 'k-rel' });
+  const all = svc.recall(main, { query: 'nebula', topN: 10 });
+  assert.ok(all.items.some(x => x.record.id === old.id));
+  assert.ok(all.items.some(x => x.record.id === recent.id));
+  const oldScore = all.items.find(x => x.record.id === old.id).score, newScore = all.items.find(x => x.record.id === recent.id).score;
+  assert.ok(newScore > oldScore); // time decay
+  assert.ok(all.items.some(x => x.record.id === related.id)); // graph expansion
+  const filtered = svc.recall(main, { query: 'nebula', filters: { tags: ['space'] } });
+  assert.equal(filtered.items.some(x => x.record.id === related.id), false);
+  const journalSize = fs.statSync(svc.journalFile()).size;
+  svc.recall(main, { query: 'nebula' });
+  assert.equal(fs.statSync(svc.journalFile()).size, journalSize);
+});
+
+test('journal corruption is detected; torn tail can be quarantined/recovered; interior corruption is not auto-truncated', () => {
+  const { svc } = setup();
+  const a = svc.remember(main, { content: 'journal keep', ...base, idempotencyKey: 'k-j1' }).record;
+  fs.appendFileSync(svc.journalFile(), '{"format":"dsm-commit-v1","seq":"partial'); // torn tail
+  errCode(() => svc.read(main, { id: a.id }), 'E_STORAGE');
+  const rep = svc.recoverJournal(admin);
+  assert.equal(rep.recovered, true); assert.ok(fs.existsSync(rep.quarantinedPath));
+  assert.equal(svc.read(main, { id: a.id }).record.content, 'journal keep');
+  assert.equal(svc.verifyJournal(admin).ok, true);
+
+  const { svc: svc2 } = setup();
+  const b = svc2.remember(main, { content: 'interior one', ...base, idempotencyKey: 'k-j2' }).record;
+  svc2.remember(main, { content: 'interior two', ...base, idempotencyKey: 'k-j3' });
+  const lines = fs.readFileSync(svc2.journalFile(), 'utf8').trimEnd().split('\n');
+  lines[0] = lines[0].slice(0, -20) + 'X' + lines[0].slice(-19); // damage an interior line
+  fs.writeFileSync(svc2.journalFile(), lines.join('\n') + '\n');
+  errCode(() => svc2.read(main, { id: b.id }), 'E_STORAGE');
+  errCode(() => svc2.recoverJournal(admin), 'E_STORAGE');
+});
+
+test('stale lock owned by a dead process is reclaimed; live/foreign lock is not taken', () => {
+  const { svc } = setup();
+  const lock = { pid: 999999, host: os.hostname(), token: 'dead', procStart: null, createdAt: Date.now() };
+  fs.mkdirSync(path.dirname(svc.lockFile), { recursive: true });
+  fs.writeFileSync(svc.lockFile, JSON.stringify(lock));
+  const r = svc.remember(main, { content: 'after dead lock', ...base, idempotencyKey: 'k-lock' });
+  assert.equal(r.record.content, 'after dead lock');
+  assert.equal(fs.existsSync(svc.lockFile), false); // released only our lock
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mind-live-lock-'));
+  const fast = new MemoryService({ dshHome: root, lockTimeoutMs: 150 });
+  const live = { pid: process.pid, host: os.hostname(), token: 'other', procStart: fast._procStart(process.pid), createdAt: Date.now() };
+  fs.mkdirSync(path.dirname(fast.lockFile), { recursive: true });
+  fs.writeFileSync(fast.lockFile, JSON.stringify(live));
+  errCode(() => fast.remember({ characterId: 'xiyue', entryId: 'dsh-main', actorId: 'o', sessionId: 's' }, { content: 'blocked', ...base, idempotencyKey: 'k-live' }), 'E_LOCK_TIMEOUT');
+  assert.equal(JSON.parse(fs.readFileSync(fast.lockFile, 'utf8')).token, 'other'); // live lock not stolen
+});
+
+test('consolidate rejects self-merge, repeated records, empty duplicate sets', () => {
+  const { svc } = setup();
+  const a = svc.remember(main, { content: 'consolidate one', ...base, idempotencyKey: 'k-c1' }).record;
+  const b = svc.remember(main, { content: 'consolidate two', ...base, idempotencyKey: 'k-c2' }).record;
+  errCode(() => svc.consolidate(main, { apply: true, groups: [{ canonicalId: a.id, duplicates: [{ id: a.id }] }], expectedVersions: { [a.id]: 1 }, idempotencyKey: 'k-c-bad1' }), 'E_VALIDATION');
+  errCode(() => svc.consolidate(main, { apply: true, groups: [{ canonicalId: a.id, duplicates: [{ id: b.id }, { id: b.id }] }], expectedVersions: { [a.id]: 1, [b.id]: 1 }, idempotencyKey: 'k-c-bad2' }), 'E_VALIDATION');
+  errCode(() => svc.consolidate(main, { apply: true, groups: [{ canonicalId: a.id, duplicates: [] }], expectedVersions: {}, idempotencyKey: 'k-c-bad3' }), 'E_VALIDATION');
 });
