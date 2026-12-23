@@ -185,3 +185,47 @@ test('R8-9: processed dedupe key is scoped by characterId + consumerId + eventId
   assert.ok(keys.some(k => k.includes('"luna"') && k.includes('"c1"')));
   assert.ok(keys.some(k => k.includes('"xiyue"') && k.includes('"c2"')));
 });
+
+test('R8b-1: ACK schema validates enum/version/ackedAt/status-required fields; unknown status -> E_STORAGE', () => {
+  const q = mk(); const msg = q.enqueue(ev('e-ack-schema'));
+  const base = { protocolVersion: '1.0', messageId: msg.messageId, eventId: msg.eventId, ackedAt: Date.now() };
+  fs.writeFileSync(q._ackPath(msg.messageId), JSON.stringify({ ...base, status: 'unknown' }));
+  assert.throws(() => q.pollAcks(100), e => e.code === 'E_STORAGE');
+  assert.throws(() => q.receiveOnce(() => {}, { now: 100 }), e => e.code === 'E_STORAGE');
+  assert.ok(fs.readdirSync(q.quarantine).some(f => f.startsWith('ack-')));
+
+  fs.writeFileSync(q._ackPath(msg.messageId), JSON.stringify({ ...base, status: 'error' })); // missing retryable
+  assert.throws(() => q.pollAcks(100), e => e.code === 'E_STORAGE');
+  fs.writeFileSync(q._ackPath(msg.messageId), JSON.stringify({ ...base, status: 'processed', protocolVersion: '2.0' }));
+  assert.throws(() => q.pollAcks(100), e => e.code === 'E_STORAGE');
+  fs.writeFileSync(q._ackPath(msg.messageId), JSON.stringify({ ...base, status: 'processed', ackedAt: 'not-a-number' }));
+  assert.throws(() => q.pollAcks(100), e => e.code === 'E_STORAGE');
+  fs.writeFileSync(q._ackPath(msg.messageId), JSON.stringify({ ...base, status: 'processed' }));
+  assert.equal(q.pollAcks(100)[0].status, 'DONE'); // valid ACK still accepted
+});
+
+test('R8b-2: outbox read failure -> E_STORAGE, cursor unchanged, no empty quarantine write; retry succeeds', () => {
+  const q = mk(); q.enqueue(ev('e-read-fail')); const entry = q._messageFiles()[0];
+  const orig = fs.readFileSync; let fail = true;
+  fs.readFileSync = function (p, ...a) { if (fail && path.resolve(String(p)) === path.resolve(entry.path)) { fail = false; const e = new Error('EIO'); e.code = 'EIO'; throw e; } return orig.call(fs, p, ...a); };
+  let calls = 0;
+  try { assert.throws(() => q.receiveOnce(() => { calls++; }, { now: 100 }), e => e.code === 'E_STORAGE'); }
+  finally { fs.readFileSync = orig; }
+  assert.equal(calls, 0);
+  assert.equal(fs.existsSync(q.receiverFile), false); // no cursor advance
+  assert.equal(fs.existsSync(entry.path), true); // original outbox still there
+  assert.equal(fs.readdirSync(q.quarantine).length, 0); // no empty quarantine entry
+  assert.equal(q.receiveOnce(() => { calls++; }, { now: 101 }).status, 'processed'); assert.equal(calls, 1);
+});
+
+test('R8b-3: JSON parse failure preserves original bytes in quarantine before advancing cursor', () => {
+  const q = mk();
+  const raw = Buffer.from([0x7b, 0xff, 0xfe, 0x00, 0x7d]); // invalid JSON and invalid UTF-8 bytes
+  const name = '000000000001-bad-json.json';
+  fs.writeFileSync(path.join(q.outbox, name), raw);
+  const r = q.receiveOnce(() => {}, { now: 100 });
+  assert.equal(r.status, 'rejected'); assert.equal(r.reason, 'invalid_json');
+  const qbuf = fs.readFileSync(path.join(q.quarantine, name));
+  assert.equal(qbuf.equals(raw), true); // exact original bytes
+  assert.equal(JSON.parse(fs.readFileSync(q.receiverFile, 'utf8')).lastSeq, 1);
+});

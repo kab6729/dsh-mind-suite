@@ -2,7 +2,7 @@
 
 - 基线：`84235d378c51d8a1da60bb026c9c394f9c9ccdaf`
 - 范围：仅 R8 的 10 项定点修复；未重扫仓库、未改参考项目、未进 M2、未动 `dsh-mind-sea` / 本机已安装插件 / 真实数据。
-- 测试：`node --test test/bridge.test.mjs test/memory.test.mjs` → **45/45 通过**（30 Memory + 15 Bridge）。
+- 测试：`node --test test/bridge.test.mjs test/memory.test.mjs` → **48/48 通过**（30 Memory + 18 Bridge）。
 
 ## 修改文件
 
@@ -75,3 +75,11 @@ tests 45 / pass 45 / fail 0
 - 宿主级主体认证（D-07）仍为 0600 owner 配置 + 本地 owner CLI。
 - 旧工具逐字兼容/raw chatlog、旧 roles/profiles/heart/raw 全量迁移未实现。
 - 非 Linux 平台 `/proc` 锁存活检测未验证；向量检索/自动摘要未实现。
+
+
+## R8b 复审阻断项补充
+
+- **ACK 结构校验**：`_ackInfo` 现在要求 `protocolVersion === "1.0"`、`messageId` 匹配、`status` 属于 `{processed,duplicate,rejected,unsupported_version,error}`、`ackedAt` 为有限数字、可选 `eventId/code/detail` 类型合法；`status="error"` 必须有布尔 `retryable`。未知状态/缺字段/版本不符均隔离 ACK 副本并抛 `E_STORAGE`，不会让消息永久卡住或被当成未处理。
+- **读取错误 vs JSON 解析错误**：`receiveOnce` 先以 Buffer 读取 outbox；读取失败抛 `E_STORAGE`，不推进游标、不写 quarantine；仅当读取成功后才做 JSON 解析，解析失败时以原始字节写入 quarantine（`_atomicWriteBytes` + fsync），成功后才推进接收游标。原 outbox 保持不变。
+- 测试：`R8b-1`（未知状态/缺 retryable/坏版本/坏 ackedAt 均 `E_STORAGE`；合法 ACK 仍 DONE）、`R8b-2`（读取失败注入：E_STORAGE、无游标推进、无空 quarantine、重试成功）、`R8b-3`（非法 UTF-8/JSON 字节原样保存在 quarantine 后推进游标）。
+- 实际测试结果：`node --test test/bridge.test.mjs test/memory.test.mjs` → **48/48 通过**。
