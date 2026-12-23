@@ -24,6 +24,15 @@ DSH Mind Suite — 以现有 DSH Mind 为根基的统一角色心智系统（设
 - 旧原文柜兼容记录：`docs/M1/M1-raw-chatlog-compat.md`。
 - 本机已安装的旧插件与运行数据未被修改；新插件未安装，数据未迁移。
 
+## M1+M2 一体化总工程（参考指南）
+
+- [差距表](docs/M1M2/00-gap-analysis.md)
+- [统一架构与接口契约](docs/M1M2/01-architecture-contracts.md)
+- [实施计划与文件清单](docs/M1M2/02-implementation-plan.md)
+- [参考源码索引（原附件保存）](docs/M1M2/REFERENCE-SOURCES.md)
+
+> 按参考指南第一步，本轮只提交差距表/契约/计划；实现代码将在后续同一总工程检查点按依赖顺序提交。
+
 ## 目录
 
 - [`docs/M1/`](docs/M1/) — M1 集中设计（8 份正式设计 + 完成报告 + 修订报告）
