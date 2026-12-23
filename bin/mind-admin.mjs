@@ -23,5 +23,13 @@ try {
   else if (cmd === 'delete') j(svc.delete(ctx, { id: args[0], expectedVersion: Number(args[1]), idempotencyKey: args[2] }));
   else if (cmd === 'sensitivity') j(svc.updateSensitivity(ctx, { id: args[0], expectedVersion: Number(args[1]), sensitivity: args[2], idempotencyKey: args[3] }));
   else if (cmd === 'migration-review') j(svc.migrationReview(ctx, { items: [{ recordId: args[0], targetScope: args[1], sourceEntryId: args[2] === '-' ? null : args[2], expectedVersion: Number(args[3]) }], idempotencyKey: args[4] }));
+  else if (cmd === 'export') j(svc.export(ctx, { outDir: args[0], since: args[1] ? Number(args[1]) : undefined, idempotencyKey: args[2] }));
+  else if (cmd === 'backup') j(svc.backup(ctx, { outDir: args[0], idempotencyKey: args[1] }));
+  else if (cmd === 'verify-backup') j(svc.verify(ctx, { manifestPath: args[0] }));
+  else if (cmd === 'rollback') j(svc.rollback(ctx, { manifestPath: args[0], idempotencyKey: args[1] }));
+  else if (cmd === 'import') j(svc.import(ctx, { manifestPath: args[0], dryRun: args[1] !== 'apply', idempotencyKey: args[2] }));
+  else if (cmd === 'migrate-legacy') j(svc.migrateLegacy(ctx, { sea: args[0] || 'xiyue', dryRun: args[1] !== 'apply', idempotencyKey: args[2] }));
+  else if (cmd === 'conflicts') j(svc.conflictList(ctx, {}));
+  else if (cmd === 'resolve-conflict') j(svc.conflictResolve(ctx, { conflictId: args[0], action: args[1], reason: args[2] || '', idempotencyKey: args[3] }));
   else { console.error('unknown command: ' + cmd); process.exitCode = 2; }
 } catch (e) { console.error(JSON.stringify({ code: e.code || 'E_INTERNAL', message: e.message })); process.exitCode = 1; }

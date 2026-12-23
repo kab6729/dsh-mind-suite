@@ -232,3 +232,83 @@ test('consolidate rejects self-merge, repeated records, empty duplicate sets', (
   errCode(() => svc.consolidate(main, { apply: true, groups: [{ canonicalId: a.id, duplicates: [{ id: b.id }, { id: b.id }] }], expectedVersions: { [a.id]: 1, [b.id]: 1 }, idempotencyKey: 'k-c-bad2' }), 'E_VALIDATION');
   errCode(() => svc.consolidate(main, { apply: true, groups: [{ canonicalId: a.id, duplicates: [] }], expectedVersions: {}, idempotencyKey: 'k-c-bad3' }), 'E_VALIDATION');
 });
+
+test('conflict detect/list/resolve: non-destructive resolution and revision', () => {
+  const { svc } = setup();
+  const a = svc.remember(main, { content: 'conflict alpha', ...base, idempotencyKey: 'k-cfa' }).record;
+  const b = svc.remember(main, { content: 'conflict beta', ...base, idempotencyKey: 'k-cfb' }).record;
+  const det = svc.conflictDetect(main, { pairs: [{ aId: a.id, bId: b.id, kind: 'contradiction' }], idempotencyKey: 'k-cfd' });
+  assert.equal(det.conflicts.length, 1);
+  const cf = det.conflicts[0];
+  assert.equal(cf.status, 'open'); assert.deepEqual(cf.recordIds, [a.id, b.id]);
+  assert.equal(svc.conflictList(main, { status: 'open' }).total, 1);
+  const res = svc.conflictResolve(main, { conflictId: cf.id, action: 'prefer_a', expectedVersions: { [b.id]: 1 }, reason: 'a wins', idempotencyKey: 'k-cfr' });
+  assert.equal(res.conflict.status, 'resolved');
+  assert.equal(svc.read(main, { id: b.id, includeArchived: true }).record.status, 'archived');
+  assert.equal(svc.read(main, { id: b.id, includeArchived: true }).record.supersededBy, a.id);
+  assert.ok(svc.revisionList(admin, { memoryId: b.id }).items.some(r => r.changeType === 'conflict_resolve'));
+  assert.equal(svc.read(main, { id: a.id }).record.status, 'active');
+});
+
+test('export/import verify checksum and replay changes idempotently', () => {
+  const { svc, root } = setup();
+  const a = svc.remember(main, { content: 'portable memory', ...base, idempotencyKey: 'k-exp-a' }).record;
+  svc.archive(main, { id: a.id, expectedVersion: 1, reason: 'arch', idempotencyKey: 'k-exp-arch' });
+  const outDir = path.join(root, 'export-out');
+  const exp = svc.export(admin, { outDir, idempotencyKey: 'k-export' });
+  assert.equal(svc.verify(admin, { manifestPath: exp.manifestPath }).ok, true);
+  const root2 = fs.mkdtempSync(path.join(os.tmpdir(), 'mind-import-'));
+  const svc2 = new MemoryService({ dshHome: root2 });
+  svc2.setConfig({ characterId: 'xiyue', entries: { ...DEFAULT_ENTRIES, admin: { permissions: ['memory.read','memory.admin'], allowedScopes: ['entry','shared','system','quarantine'] } } });
+  assert.equal(svc2.import(admin, { manifestPath: exp.manifestPath, dryRun: true }).valid, true);
+  const imp = svc2.import(admin, { manifestPath: exp.manifestPath, dryRun: false, idempotencyKey: 'k-import' });
+  assert.ok(imp.imported >= 2);
+  const rec = svc2.read(admin, { id: a.id, includeArchived: true }).record;
+  assert.equal(rec.content, 'portable memory'); assert.equal(rec.status, 'archived'); // deletion state replayed
+  const again = svc2.import(admin, { manifestPath: exp.manifestPath, dryRun: false, idempotencyKey: 'k-import-2' });
+  assert.equal(again.imported, 0);
+});
+
+test('backup/verify/rollback restores journal and preserves post-backup delta export', () => {
+  const { svc, root } = setup();
+  const a = svc.remember(main, { content: 'before backup', ...base, idempotencyKey: 'k-b1' }).record;
+  const backupDir = path.join(root, 'backup-out');
+  const bk = svc.backup(admin, { outDir: backupDir, idempotencyKey: 'k-backup' });
+  assert.equal(svc.verify(admin, { manifestPath: bk.manifestPath }).ok, true);
+  const b = svc.remember(main, { content: 'after backup', ...base, idempotencyKey: 'k-b2' }).record;
+  const rb = svc.rollback(admin, { manifestPath: bk.manifestPath, idempotencyKey: 'k-rollback' });
+  assert.ok(rb.deltaCommits >= 1); assert.ok(fs.existsSync(rb.deltaExport));
+  assert.equal(svc.read(main, { id: a.id }).record.content, 'before backup');
+  errCode(() => svc.read(main, { id: b.id }), 'E_NOT_FOUND');
+  assert.equal(svc.verifyJournal(admin).ok, true);
+});
+
+test('legacy migration imports nodes/edges/diary into quarantine; review can promote', () => {
+  const { svc, root } = setup();
+  const legacyDir = path.join(root, 'mind', 'seas', 'xiyue');
+  fs.mkdirSync(path.join(legacyDir, 'diary'), { recursive: true });
+  fs.writeFileSync(path.join(legacyDir, 'mind_graph.json'), JSON.stringify({ version: 1, nodes: [
+    { id: 'n1', text: 'legacy node one', level: 'core', tags: ['a'], source: 'owner', created: 1700000000, updated: 1700000001, weight: 2, hits: 3, raw: 'r1' },
+    { id: 'n2', text: 'legacy node two', level: 'normal', tags: ['b'], source: 'self', created: 1700000002, updated: 1700000003, weight: 1, hits: 0, raw: '' },
+  ], edges: [['n1', 'n2', 0.6, 'a']] }));
+  fs.writeFileSync(path.join(legacyDir, 'diary', 'riji.jsonl'), JSON.stringify({ 时间: '2026-12-20 10:00', 心情: 'calm', 内容: 'legacy diary' }) + '\n');
+  const dry = svc.migrateLegacy(admin, { sea: 'xiyue', dryRun: true });
+  assert.equal(dry.nodes, 2); assert.equal(dry.diary, 1);
+  const mig = svc.migrateLegacy(admin, { sea: 'xiyue', dryRun: false, idempotencyKey: 'k-mig' });
+  assert.equal(mig.importedNodes, 2); assert.equal(mig.importedDiary, 1); assert.equal(mig.relations, 1);
+  const n1 = svc.read(admin, { id: 'n1' }).record;
+  assert.equal(n1.privacyScope, 'quarantine'); assert.equal(n1.sourceEntryId, null); assert.equal(n1.legacy.level, 'core');
+  errCode(() => svc.read(main, { id: 'n1' }), 'E_NOT_FOUND');
+  const rev = svc.migrationReview(admin, { items: [{ recordId: 'n1', targetScope: 'entry', sourceEntryId: 'dsh-main', expectedVersion: 1 }], reason: 'reviewed', idempotencyKey: 'k-mig-rev' });
+  assert.equal(svc.read(main, { id: 'n1' }).record.content, 'legacy node one');
+  const g = svc.graphQuery(admin, { startIds: ['n1'], depth: 2 });
+  assert.ok(g.relations.some(r => r.legacy && r.legacy.tag === 'a'));
+});
+
+
+test('compat: legacy core tool names are retained and admin ops stay off the model tool layer', () => {
+  const { svc } = setup(); const names = buildTools(svc).map(x => x.name);
+  for (const n of ['mind_remember','mind_recall','mind_find','mind_read','mind_diary_write','mind_diary_read','mind_stats','mind_consolidate']) assert.ok(names.includes(n), n);
+  for (const n of ['mind_share_approve','mind_update_sensitivity','mind_migration_review','mind_export','mind_rollback','mind_conflict_resolve']) assert.ok(!names.includes(n), n);
+  const dry = svc.consolidate(main, {}); assert.equal(dry.dryRun, true);
+});

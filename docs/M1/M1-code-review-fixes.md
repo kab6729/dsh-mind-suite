@@ -74,12 +74,12 @@ README 中“private”与实际一致；未把审查资料公开。
 - `consolidate()`：严格校验：canonical 不能出现在 duplicates（自合并）、任何记录不能重复出现在组内/组间、duplicates 不得为空；要求被修改记录逐条 `expectedVersions`，任一不匹配整批拒绝；canonical/duplicate 必须 active。
   - 测试：`consolidate rejects self-merge, repeated records, empty duplicate sets`。
 
-## 8. 仍未实现（不冒充已修）
+## 8. 仍未实现（不冒充已修；部分已在第四轮补齐）
 
-- `conflict.detect/resolve/list`
-- `export/import/backup/verify` 的完整迁移/回滚 API（文档契约已有）
-- 旧 DSH Mind 数据迁移/兼容读取与回滚（本原型是新存储，不是旧数据替代品）
-- Android 事件队列（协议文档在 `event-spec.md`，原生实现另属 DSH Android）
+- `conflict.detect/resolve/list` → **已在第四轮补齐**（见 `M1-round4-fixes.md`）
+- `export/import/backup/verify/rollback` → **已在第四轮补齐**
+- 旧 DSH Mind graph/diary → quarantine 迁移 → **已在第四轮补齐**（raw chat/roles/profiles/heart 仍未）
+- Android 事件队列 → **Node 侧协议参考实现已在第四轮补齐**（Android Kotlin 原生侧仍未）
 - 跨主机/宿主真实主体认证（当前方案：owner-only 0600 配置 + 本地 CLI；D-07 仍待定）
 - 旧工具兼容层：旧 `mind_*` 参数/输出并非逐字兼容（当前提供同名核心工具，但输出与部分语义按 v2 调整）；原始 chatlog 原文柜接口未接入。
 
