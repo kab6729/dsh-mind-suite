@@ -11,8 +11,8 @@ DSH Mind Suite — 以现有 DSH Mind 为根基的统一角色心智系统（设
 - `lib/index.js` — Cordis 工具适配（固定 `dsh-main` 入口，不读 admin 选择环境变量；工具调用自动以 `exec.callId` 作为幂等键；`mind_find`/`mind_read` 走旧原文柜兼容语义）。
 - `lib/chatlog.js` — 旧 L3 原文柜只读兼容读取（`findChat`/`readChat`/`chatStats`），不修改旧归档。
 - `test/bridge.test.mjs` — **19 个用例**：BridgeQueue 的不可变消息/投递元数据分离、去重、retry/nextRetryAt/maxAttempts、tick 超时、死信/quarantine、ACK 清理、状态损坏、孤儿恢复、ACK 写失败重放、双进程 enqueue。
-- `test/memory.test.mjs` — **30 个用例**：B1 幂等/作用域、B2 create revision、recall（纯读+filters+时间衰减+图扩展）、非破坏式巩固+逐条 expectedVersion+非法输入校验、quarantine/restricted/共享撤回、权限撤销后的幂等复查、日记 create revision、跨进程并发锁、revise 字段白名单、admin 非默认/0600 配置校验、journal 损坏检测与尾部恢复、锁所有权/活锁不被抢。- `test/chatlog.test.mjs` — **6 个用例**：旧 ref 语义/日期/会话过滤、原文柜只读、插件工具层 `mind_find`/`mind_read` 兼容、路径穿越/会话与 sea/chat 根目录及文件级符号链接边界/混合大小写回归。
-- 运行：`node --test test/bridge.test.mjs test/memory.test.mjs test/chatlog.test.mjs`（合计 55 个用例）。
+- `test/memory.test.mjs` — **30 个用例**：B1 幂等/作用域、B2 create revision、recall（纯读+filters+时间衰减+图扩展）、非破坏式巩固+逐条 expectedVersion+非法输入校验、quarantine/restricted/共享撤回、权限撤销后的幂等复查、日记 create revision、跨进程并发锁、revise 字段白名单、admin 非默认/0600 配置校验、journal 损坏检测与尾部恢复、锁所有权/活锁不被抢。- `test/chatlog.test.mjs` — **7 个用例**：旧 ref 语义/日期/会话过滤、原文柜只读、插件工具层 `mind_find`/`mind_read` 兼容、路径穿越/会话与 sea/chat 根目录及文件级符号链接边界/混合大小写回归。
+- 运行：`node --test test/bridge.test.mjs test/memory.test.mjs test/chatlog.test.mjs`（合计 56 个用例）。
 - 第二轮整改记录：`docs/M1/M1-rectification-report.md`（B1–B7、C1–C7、三项技术边界）。
 - 第三轮代码复审整改：`docs/M1/M1-code-review-fixes.md`（revise 白名单、admin 身份、journal 校验/恢复、锁所有权、工具层、recall/consolidate 校验）。
 - 管理员操作不注册为模型工具，使用 owner 本地 CLI：`node bin/mind-admin.mjs verify|recover|approve|reject|delete|sensitivity|migration-review`（admin 入口须在 0600 config 中由 owner 显式配置）。

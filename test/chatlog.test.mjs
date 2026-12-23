@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { findChat, readChat, chatStats, chatRoot, chatSessionDir } from '../lib/chatlog.js';
+import { findChat, readChat, chatStats, chatRoot, chatSessionDir, supportsNoFollow } from '../lib/chatlog.js';
 import { MemoryService } from '../lib/service.js';
 import { buildTools } from '../lib/index.js';
 
@@ -148,4 +148,22 @@ test('raw chatlog security: symlink files are refused at file level (outside and
   assert.equal(readChat(dshHome, 'xiyue', '2026-12-23:1:s1', 2).ok, false);
   assert.equal(chatStats(dshHome, 'xiyue').rows, 4); // symlink files not counted
   assert.equal(readChat(dshHome, 'xiyue', '2026-12-20:1:s1', 1).ok, true); // normal file still readable
+});
+
+
+test('raw chatlog security: fd path verification failure and missing O_NOFOLLOW both fail closed', () => {
+  const { dshHome } = fixture();
+  const origReadlink = fs.readlinkSync;
+  fs.readlinkSync = function (p, ...a) { if (String(p).startsWith('/proc/self/fd/')) { const e = new Error('proc unavailable'); e.code = 'ENOENT'; throw e; } return origReadlink.call(fs, p, ...a); };
+  try {
+    // realpathSync(target) still works, but the reader must NOT fall back to checking target.
+    assert.equal(findChat(dshHome, 'xiyue', { query: 'apple' }).total, 0);
+    assert.equal(readChat(dshHome, 'xiyue', '2026-12-20:1:s1', 1).ok, false);
+    assert.equal(chatStats(dshHome, 'xiyue').rows, 0);
+  } finally { fs.readlinkSync = origReadlink; }
+  assert.equal(findChat(dshHome, 'xiyue', { query: 'apple' }).total, 3); // recovers after proc reading works again
+  assert.equal(readChat(dshHome, 'xiyue', '2026-12-20:1:s1', 1).ok, true);
+  assert.equal(supportsNoFollow(), true);
+  assert.equal(supportsNoFollow({ O_RDONLY: 0 }), false);
+  assert.equal(supportsNoFollow({ O_RDONLY: 0, O_NOFOLLOW: 0 }), false);
 });

@@ -17,7 +17,7 @@
 
 ```bash
 node --test test/bridge.test.mjs test/memory.test.mjs test/chatlog.test.mjs
-tests 55 / pass 55 / fail 0
+tests 56 / pass 56 / fail 0
 ```
 
 - `test/chatlog.test.mjs` 2 用例：旧 ref/日期/会话过滤、`findChat` 多词排序、`readChat` 上下文、只读（源文件字节不变）、插件工具层 `mind_find`/`mind_read` 输出。
@@ -52,3 +52,11 @@ tests 55 / pass 55 / fail 0
 - `listDaysIn()` 只接受 `d.isFile()` 且日期文件名的条目，符号链接文件不列入；`readChat` 直接指向符号链接文件也会被 `O_NOFOLLOW` 拒绝。
 - 新增文件级符号链接测试：会话内文件符号链接指向外部文件、以及指向会话内文件的符号链接，`findChat`/`readChat`/`chatStats` 均不读取；正常文件仍可读。
 - 最终测试：`node --test test/bridge.test.mjs test/memory.test.mjs test/chatlog.test.mjs` → **55/55 通过**。
+
+
+## 异常环境 fail-closed 收尾
+
+- 删除 `/proc/self/fd/<fd>` 读取失败时回退 `fs.realpathSync(target)` 的逻辑；无法验证已打开 fd 的真实路径时直接拒绝读取（`readDayFile` 返回 null）。
+- 新增 `supportsNoFollow()`：平台缺少 `O_NOFOLLOW` 或其值为 0 时拒绝读取，不再使用 `O_NOFOLLOW || 0` 的降级打开方式。
+- 测试新增：无 `O_NOFOLLOW` 常量/值为 0 时 `supportsNoFollow` 返回 false；注入 `/proc/self/fd` 读取失败时 findChat/readChat/chatStats 不读取文件，恢复后正常读取。
+- 最终测试：`node --test test/bridge.test.mjs test/memory.test.mjs test/chatlog.test.mjs` → **56/56 通过**。
