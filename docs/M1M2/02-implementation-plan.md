@@ -35,7 +35,7 @@
 
 - 正式实现以 `dsh-mind-sea` 的 `m1` 分支为准；`dsh-mind-suite` 仅同步对应提交快照与审查证据，不再把本仓库的服务原型当作新的权威实现。
 
-1. **统一身份与权限层**：Principal 验签、角色/入口/主体三级权限、错误码、统一锁/原子写入基础；检索/Bridge/Memory 共用。
+1. **统一身份与权限层**：先验证真实宿主能够签发并向插件/Android 注入 Principal（不写插件内部自签模拟实现）；随后落地 Principal 验签（含规范化/有效期/nonce）、角色/入口/主体三级权限、错误码、统一锁/原子写入基础；检索/Bridge/Memory 共用。
 2. **统一 Memory 权威存储与旧数据迁移**：在原始 `mind/seas` 模型上升级；全量迁移 graph/diary/raw/roles/profiles/bindings/heart/索引到隔离区与审核；旧工具兼容壳；备份/增量/回滚。
 3. **Retrieval + Consolidation**：关键词/图/向量多路召回、权限前置、回退；非破坏摘要/巩固/后台任务/原文回链；与 Core 模型预算统一。
 4. **Core 与七大模块**：Persona、Emotion（FatFish 七维权威）、Relationship、Reasoning、Behavior、Expression；一次事件一次 AnalysisArtifact 复用；模块真实接线。

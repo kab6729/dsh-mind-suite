@@ -77,7 +77,7 @@ Principal {
 ### 3.1.1 签名字节序列与规范化（v1）
 
 - `PrincipalClaims` 字段：`v`(整数 1)、`kid`、`iss`、`aud`、`characterId`、`entryId`、`actorId`、`sessionId?`、`iat`(整数秒)、`exp`(整数秒)、`jti`。不包含 `signature` 字段；`signature` 在传输层。
-- **CanonicalJSON**（v1）：UTF-8、无 BOM、无空白；对象 key 按 Unicode code point 升序（本 schema 的 key 均为 ASCII）；字符串按 JSON 最小转义（`"`、`\`、控制字符；非 ASCII 直接 UTF-8）；整数以 10 进制输出，无 `+`/前导零/小数；`sessionId` 缺失时省略该 key；对象中禁止 `null` 与未知字段。字段排序后的固定顺序为：
+- **CanonicalJSON**（本协议 v1 的显式规范，不是可自行选择的通用 RFC 8785 序列化器）：UTF-8、无 BOM、无空白；对象 key（均为 ASCII）按 code point 升序；字符串按 JSON 最小转义（`"`、`\`、控制字符；非 ASCII 直接 UTF-8）；**拒绝不成对 UTF-16 surrogate（`\uD800`–`\uDFFF` 孤立 half）**；**不做 Unicode NFC/NFD 规范化**；整数必须是 JavaScript 安全整数范围内的 JSON 整数（`v/iat/exp` 为 `0..9007199254740991`，`v` 必须为 1），拒绝浮点/NaN/Infinity/超出范围；`sessionId` 缺失时省略该 key；对象中禁止 `null` 与未知字段。字段排序后的固定顺序为：
   ```text
   actorId, aud, characterId, entryId, exp, iat, iss, jti, kid, sessionId?, v
   ```
@@ -87,7 +87,9 @@ Principal {
   Signature = Ed25519.sign(privateKey, SigningInput)
   ```
 - **传输格式**（建议统一）：`principalToken = "v1." || base64url(CanonicalJSON) || "." || base64url(Signature)`，base64url 无 padding。验证端解码 payload 后必须重新规范化并确认与原字节一致；不一致直接拒绝；签名使用规范化后的 bytes 验证。
-- Node.js 与 Kotlin 共用测试向量：`docs/M1M2/principal-v1-test-vectors.json`。包含测试专用 Ed25519 seed/公钥、2 个有效 Principal（含无 `sessionId` 与中文 `actorId`）、1 个篡改 `entryId` 的无效向量；测试 seed 仅用于测试，禁止用于生产。已用 Node.js `crypto.sign/verify` 复算：2 个有效向量通过，篡改向量验签失败。
+- Node.js 与 Kotlin 共用测试向量：`docs/M1M2/principal-v1-test-vectors.json`。包含测试专用 Ed25519 seed/公钥、2 个签名有效 Principal（含无 `sessionId` 与中文 `actorId`）、签名/规范化非法向量（篡改 `entryId`、不成对 surrogate、整数越界）以及独立的有效期向量；测试 seed 仅用于测试，禁止用于生产。
+- **签名测试与有效期测试分离**：签名测试使用向量内固定历史时间，不依赖当前系统时钟；完整 Principal 有效性必须另行按 `evaluationNow` 检查 `iat <= now < exp`（含宿主允许的时钟偏移策略）。测试向量中“签名通过”不等于“当前 Principal 有效”；过期、尚未生效、有效状态由 `validityVectors` 单独验证。
+- 已用 Node.js `crypto.sign/verify` 复算：2 个有效向量签名通过；篡改/边界向量按预期失败；有效期向量按 `evaluationNow` 分类验证。
 - 验证实现必须共用上述字节序列与规范化规则；Node 端与 Android Kotlin 端各自实现后，应使用同一 JSON 向量文件做互操作测试。
 
 **密钥保护**
