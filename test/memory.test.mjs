@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { MemoryService, DEFAULT_ENTRIES } from '../lib/service.js';
 import { buildTools } from '../lib/index.js';
@@ -295,7 +296,7 @@ test('legacy migration imports nodes/edges/diary into quarantine; review can pro
   const dry = svc.migrateLegacy(admin, { sea: 'xiyue', dryRun: true });
   assert.equal(dry.nodes, 2); assert.equal(dry.diary, 1);
   const mig = svc.migrateLegacy(admin, { sea: 'xiyue', dryRun: false, idempotencyKey: 'k-mig' });
-  assert.equal(mig.importedNodes, 2); assert.equal(mig.importedDiary, 1); assert.equal(mig.relations, 1);
+  assert.equal(mig.importedNodes, 2); assert.equal(mig.importedDiary, 1); assert.equal(mig.importedEdges, 1);
   const n1 = svc.read(admin, { id: 'n1' }).record;
   assert.equal(n1.privacyScope, 'quarantine'); assert.equal(n1.sourceEntryId, null); assert.equal(n1.legacy.level, 'core');
   errCode(() => svc.read(main, { id: 'n1' }), 'E_NOT_FOUND');
@@ -311,4 +312,130 @@ test('compat: legacy core tool names are retained and admin ops stay off the mod
   for (const n of ['mind_remember','mind_recall','mind_find','mind_read','mind_diary_write','mind_diary_read','mind_stats','mind_consolidate']) assert.ok(names.includes(n), n);
   for (const n of ['mind_share_approve','mind_update_sensitivity','mind_migration_review','mind_export','mind_rollback','mind_conflict_resolve']) assert.ok(!names.includes(n), n);
   const dry = svc.consolidate(main, {}); assert.equal(dry.dryRun, true);
+});
+
+
+function sha(s) { return createHash('sha256').update(s).digest('hex'); }
+function canonical(v) { if (v === null || typeof v !== 'object') return JSON.stringify(v); if (Array.isArray(v)) return '[' + v.map(canonical).join(',') + ']'; return '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + canonical(v[k])).join(',') + '}'; }
+
+test('R1: same idempotency key with different request content -> E_CONFLICT', () => {
+  const { svc, root } = setup();
+  const a = svc.remember(main, { content: 'hash a', ...base, idempotencyKey: 'k-ha' }).record;
+  const b = svc.remember(main, { content: 'hash b', ...base, idempotencyKey: 'k-hb' }).record;
+  const cf = svc.conflictDetect(main, { pairs: [{ aId: a.id, bId: b.id }], idempotencyKey: 'k-hcf' }).conflicts[0];
+  svc.conflictResolve(main, { conflictId: cf.id, action: 'prefer_a', expectedVersions: { [b.id]: 1 }, reason: 'one', idempotencyKey: 'k-hcr' });
+  errCode(() => svc.conflictResolve(main, { conflictId: cf.id, action: 'prefer_a', expectedVersions: { [b.id]: 2 }, reason: 'two', idempotencyKey: 'k-hcr' }), 'E_CONFLICT');
+
+  // import: same key, different bundle
+  const e1 = svc.export(admin, { outDir: path.join(root, 'h-exp1'), idempotencyKey: 'k-he1' });
+  const e2 = svc.export(admin, { outDir: path.join(root, 'h-exp2'), idempotencyKey: 'k-he2' });
+  const r2 = fs.mkdtempSync(path.join(os.tmpdir(), 'mind-himp-'));
+  const s2 = new MemoryService({ dshHome: r2 });
+  s2.setConfig({ characterId: 'xiyue', entries: { ...DEFAULT_ENTRIES, admin: { permissions: ['memory.read','memory.admin'], allowedScopes: ['entry','shared','system','quarantine'] } } });
+  s2.import(admin, { manifestPath: e1.manifestPath, dryRun: false, idempotencyKey: 'k-hi' });
+  errCode(() => s2.import(admin, { manifestPath: e2.manifestPath, dryRun: false, idempotencyKey: 'k-hi' }), 'E_CONFLICT');
+
+  // rollback: same key, different backup manifest
+  const bk1 = svc.backup(admin, { outDir: path.join(root, 'h-bk1'), idempotencyKey: 'k-hbk1' });
+  const bk2 = svc.backup(admin, { outDir: path.join(root, 'h-bk2'), idempotencyKey: 'k-hbk2' });
+  svc.rollback(admin, { manifestPath: bk1.manifestPath, idempotencyKey: 'k-hrb' });
+  errCode(() => svc.rollback(admin, { manifestPath: bk2.manifestPath, idempotencyKey: 'k-hrb' }), 'E_CONFLICT');
+
+  // migrateLegacy: same key, changed graph bytes
+  const legacyDir = path.join(root, 'mind', 'seas', 'xiyue'); fs.mkdirSync(path.join(legacyDir, 'diary'), { recursive: true });
+  const gf = path.join(legacyDir, 'mind_graph.json');
+  fs.writeFileSync(gf, JSON.stringify({ version: 1, nodes: [{ id: 'h1', text: 'v1', level: 'core', tags: [], source: 'owner', created: 1, updated: 1, weight: 1, hits: 0, raw: '' }], edges: [] }));
+  svc.migrateLegacy(admin, { sea: 'xiyue', dryRun: false, idempotencyKey: 'k-hmig' });
+  fs.writeFileSync(gf, JSON.stringify({ version: 1, nodes: [{ id: 'h1', text: 'v2 changed', level: 'core', tags: [], source: 'owner', created: 1, updated: 1, weight: 1, hits: 0, raw: '' }], edges: [] }));
+  errCode(() => svc.migrateLegacy(admin, { sea: 'xiyue', dryRun: false, idempotencyKey: 'k-hmig' }), 'E_CONFLICT');
+});
+
+test('R2: conflict resolve rechecks record read/write permissions; revoked permission blocks old conflict', () => {
+  const { svc } = setup();
+  const a = svc.remember(main, { content: 'perm a', ...base, idempotencyKey: 'k-pa' }).record;
+  const b = svc.remember(main, { content: 'perm b', ...base, idempotencyKey: 'k-pb' }).record;
+  const cf = svc.conflictDetect(main, { pairs: [{ aId: a.id, bId: b.id }], idempotencyKey: 'k-pcf' }).conflicts[0];
+  const cfg = JSON.parse(fs.readFileSync(svc.cfgFile(), 'utf8'));
+  cfg.entries['dsh-main'].permissions = cfg.entries['dsh-main'].permissions.filter(p => p !== 'memory.write');
+  svc.setConfig(cfg);
+  errCode(() => svc.conflictResolve(main, { conflictId: cf.id, action: 'prefer_a', expectedVersions: { [b.id]: 1 }, idempotencyKey: 'k-pcr' }), 'E_FORBIDDEN');
+  // admin can resolve; then replay with main's key? use separate key/replay for cached result recheck
+  const cfg2 = JSON.parse(fs.readFileSync(svc.cfgFile(), 'utf8')); cfg2.entries['dsh-main'].permissions.push('memory.write'); svc.setConfig(cfg2);
+  svc.conflictResolve(main, { conflictId: cf.id, action: 'prefer_a', expectedVersions: { [b.id]: 1 }, idempotencyKey: 'k-pcr2' });
+  const cfg3 = JSON.parse(fs.readFileSync(svc.cfgFile(), 'utf8')); cfg3.entries['dsh-main'].permissions = cfg3.entries['dsh-main'].permissions.filter(p => p !== 'memory.read'); svc.setConfig(cfg3);
+  errCode(() => svc.conflictResolve(main, { conflictId: cf.id, action: 'prefer_a', expectedVersions: { [b.id]: 1 }, idempotencyKey: 'k-pcr2' }), 'E_FORBIDDEN');
+});
+
+test('R3: mark_unknown sets both records disputed with new revisions, preserving content/history', () => {
+  const { svc } = setup();
+  const a = svc.remember(main, { content: 'maybe fact A', ...base, idempotencyKey: 'k-ua' }).record;
+  const b = svc.remember(main, { content: 'maybe fact B', ...base, idempotencyKey: 'k-ub' }).record;
+  const cf = svc.conflictDetect(main, { pairs: [{ aId: a.id, bId: b.id }], idempotencyKey: 'k-ucf' }).conflicts[0];
+  const res = svc.conflictResolve(main, { conflictId: cf.id, action: 'mark_unknown', expectedVersions: { [a.id]: 1, [b.id]: 1 }, reason: 'cannot verify', idempotencyKey: 'k-ucr' });
+  assert.equal(res.conflict.resolution, 'mark_unknown');
+  for (const id of [a.id, b.id]) {
+    const cur = svc.read(main, { id, includeArchived: true }).record;
+    assert.equal(cur.status, 'disputed'); assert.equal(cur.version, 2); assert.equal(cur.metadata.conflictUncertainty.resolution, 'unknown');
+    const hist = svc.revisionList(admin, { memoryId: id }).items;
+    assert.equal(hist[hist.length - 1].changeType, 'conflict_resolve'); assert.equal(hist[hist.length - 1].previousVersion, 1); assert.equal(hist[hist.length - 1].newVersion, 2);
+    assert.equal(svc.read(admin, { id, version: 1 }).record.content, cur.content); // original fact preserved
+  }
+});
+
+test('R4: import precheck rejects wrong character, tampered manifest, bad structure, all before writes', () => {
+  const { svc, root } = setup();
+  const rec = svc.remember(main, { content: 'importable', ...base, idempotencyKey: 'k-i0' }).record;
+  const exp = svc.export(admin, { outDir: path.join(root, 'i-exp'), idempotencyKey: 'k-i1' });
+  // wrong character
+  const rOther = fs.mkdtempSync(path.join(os.tmpdir(), 'mind-other-'));
+  const sOther = new MemoryService({ dshHome: rOther, characterId: 'luna' });
+  sOther.setConfig({ characterId: 'luna', entries: { admin: { permissions: ['memory.read','memory.admin'], allowedScopes: ['entry','shared','system','quarantine'] } } });
+  errCode(() => sOther.import({ characterId: 'luna', entryId: 'admin', actorId: 'x', sessionId: 's' }, { manifestPath: exp.manifestPath, dryRun: true }), 'E_FORBIDDEN');
+  // tampered manifest byte size
+  const mfPath = exp.manifestPath; const origManifest = fs.readFileSync(mfPath, 'utf8'); const mf = JSON.parse(origManifest);
+  mf.files['bundle.json'].bytes += 1; fs.writeFileSync(mfPath, JSON.stringify(mf));
+  errCode(() => svc.import(admin, { manifestPath: mfPath, dryRun: true }), 'E_STORAGE');
+  fs.writeFileSync(mfPath, origManifest);
+  // bad manifest kind
+  const mf2 = JSON.parse(origManifest); mf2.kind = 'backup'; fs.writeFileSync(mfPath, JSON.stringify(mf2));
+  errCode(() => svc.import(admin, { manifestPath: mfPath, dryRun: true }), 'E_VALIDATION');
+  fs.writeFileSync(mfPath, origManifest);
+  // bad structural field with recomputed hashes
+  const bundlePath = path.join(path.dirname(mfPath), 'bundle.json'); const bundle = JSON.parse(fs.readFileSync(bundlePath, 'utf8'));
+  const cm = bundle.commits.find(c => (c.changes?.records || []).length); cm.changes.records[0].content = 123;
+  bundle.sha256 = sha(canonical({ format: bundle.format, schemaVersion: bundle.schemaVersion, characterId: bundle.characterId, generatedAt: bundle.generatedAt, since: bundle.since, watermark: bundle.watermark, commits: bundle.commits }));
+  const btext = JSON.stringify(bundle, null, 2); fs.writeFileSync(bundlePath, btext);
+  const mf3 = JSON.parse(origManifest); mf3.files['bundle.json'] = { sha256: sha(Buffer.from(btext)), bytes: Buffer.byteLength(btext) }; fs.writeFileSync(mfPath, JSON.stringify(mf3));
+  const sBad = new MemoryService({ dshHome: fs.mkdtempSync(path.join(os.tmpdir(), 'mind-badimp-')) });
+  sBad.setConfig({ characterId: 'xiyue', entries: { ...DEFAULT_ENTRIES, admin: { permissions: ['memory.read','memory.admin'], allowedScopes: ['entry','shared','system','quarantine'] } } });
+  errCode(() => sBad.import(admin, { manifestPath: mfPath, dryRun: true }), 'E_VALIDATION');
+  assert.equal(sBad.stats(admin).total, 0); // no partial writes
+});
+
+test('R5: migrateLegacy dryRun reports conflicts/invalid/dangling/duplicates/skipped accurately', () => {
+  const { svc, root } = setup();
+  const legacyDir = path.join(root, 'mind', 'seas', 'xiyue'); fs.mkdirSync(path.join(legacyDir, 'diary'), { recursive: true });
+  const gf = path.join(legacyDir, 'mind_graph.json'); const df = path.join(legacyDir, 'diary', 'riji.jsonl');
+  fs.writeFileSync(gf, JSON.stringify({ version: 1, nodes: [
+    { id: 'n1', text: 'one', level: 'core', tags: [], source: 'owner', created: 1, updated: 1, weight: 1, hits: 0, raw: '' },
+    { id: 'n1', text: 'duplicate id', level: 'core', tags: [], source: 'owner', created: 1, updated: 1, weight: 1, hits: 0, raw: '' },
+    { id: 'n2', text: 'two', level: 'core', tags: [], source: 'owner', created: 1, updated: 1, weight: 1, hits: 0, raw: '' },
+    { id: 'bad' },
+  ], edges: [['n1', 'n2', 0.6, 't'], ['n1', 'n2', 0.6, 't'], ['n1', 'missing', 0.6, 't'], ['badshape']] }));
+  fs.writeFileSync(df, JSON.stringify({ 时间: '2026-12-20 10:00', 心情: 'calm', 内容: 'diary ok' }) + '\n' + '{bad json}\n');
+  const dry = svc.migrateLegacy(admin, { sea: 'xiyue', dryRun: true });
+  assert.equal(dry.dryRun, true); assert.equal(dry.ok, true);
+  assert.equal(dry.stats.nodes.total, 4); assert.equal(dry.stats.nodes.importable, 2); assert.equal(dry.stats.nodes.duplicate, 1); assert.equal(dry.stats.nodes.invalid, 1);
+  assert.equal(dry.stats.edges.total, 4); assert.equal(dry.stats.edges.importable, 1); assert.equal(dry.stats.edges.duplicate, 1); assert.equal(dry.stats.edges.dangling, 1); assert.equal(dry.stats.edges.invalid, 1);
+  assert.equal(dry.stats.diary.total, 2); assert.equal(dry.stats.diary.importable, 1); assert.equal(dry.stats.diary.invalid, 1);
+  const mig = svc.migrateLegacy(admin, { sea: 'xiyue', dryRun: false, idempotencyKey: 'k-mg1' });
+  assert.equal(mig.importedNodes, 2); assert.equal(mig.importedEdges, 1); assert.equal(mig.importedDiary, 1);
+  const dry2 = svc.migrateLegacy(admin, { sea: 'xiyue', dryRun: true });
+  assert.equal(dry2.importableNodes, 0); assert.equal(dry2.skippedExisting, 2 + 1 + 1); // nodes 2 + edge 1 + diary 1
+  assert.equal(dry2.stats.diary.skippedExisting, 1);
+  // existing ID with different content -> conflict reported in dryRun; apply blocks
+  const g = JSON.parse(fs.readFileSync(gf, 'utf8')); g.nodes.find(n => n.id === 'n1').text = 'changed'; fs.writeFileSync(gf, JSON.stringify(g));
+  const dry3 = svc.migrateLegacy(admin, { sea: 'xiyue', dryRun: true });
+  assert.equal(dry3.ok, false); assert.ok(dry3.conflicts >= 1); assert.ok(dry3.conflictIds.includes('n1'));
+  errCode(() => svc.migrateLegacy(admin, { sea: 'xiyue', dryRun: false, idempotencyKey: 'k-mg2' }), 'E_CONFLICT');
 });

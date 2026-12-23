@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import { BridgeQueue } from '../lib/bridge-queue.js';
 
 const mk = () => new BridgeQueue({ dshHome: fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-test-')), ackGraceMs: 0 });
@@ -28,12 +29,13 @@ test('bridge: duplicate eventId is acked duplicate without invoking handler agai
   assert.equal(q.receiveOnce(() => { count++; }).status, 'duplicate'); assert.equal(count, 1);
 });
 
-test('bridge: retryable failure blocks cursor (head-of-line); next success continues', () => {
+test('bridge: retryable failure writes error ACK, blocks cursor; next success continues', () => {
   const q = mk(); const msg = q.enqueue(ev('e3'));
   let first = true;
   const out = q.receiveOnce(() => { if (first) { first = false; const e = new Error('busy'); e.retryable = true; throw e; } });
-  assert.equal(out.status, 'retry'); assert.equal(q._receiver().lastSeq, 0);
-  assert.ok(!fs.existsSync(q._ackPath(msg.messageId)));
+  assert.equal(out.status, 'retry'); assert.equal((fs.existsSync(q.receiverFile) ? JSON.parse(fs.readFileSync(q.receiverFile, 'utf8')) : { lastSeq: 0 }).lastSeq, 0);
+  const ack = JSON.parse(fs.readFileSync(q._ackPath(msg.messageId), 'utf8'));
+  assert.equal(ack.status, 'error'); assert.equal(ack.retryable, true);
   assert.equal(q.receiveOnce(() => {}).status, 'processed');
 });
 
@@ -47,4 +49,97 @@ test('bridge: rejected ack moves message to deadletter via sender poll; quaranti
   assert.equal(q2.receiveOnce(() => {}).status, 'rejected');
   assert.equal(fs.readdirSync(q2.quarantine).length, 1);
   assert.equal(fs.readdirSync(q2.deadletter).length, 0); // sender hasn't polled ack yet
+});
+
+
+test('bridge: nextRetryAt gate, pollAcks backoff, maxAttempts -> DEAD/deadletter', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-retry-'));
+  const q = new BridgeQueue({ dshHome: root, maxAttempts: 2, retryBaseMs: 1000, ackTimeoutMs: 100000 });
+  const msg = q.enqueue(ev('e-retry')); const fail = () => { const e = new Error('busy'); e.retryable = true; throw e; };
+  let t = 5000;
+  assert.equal(q.receiveOnce(fail, { now: t }).status, 'retry');
+  const ch1 = q.pollAcks(t);
+  assert.equal(ch1[0].attempt, 2); assert.ok(ch1[0].nextRetryAt > t);
+  assert.equal(q.receiveOnce(() => {}, { now: t + 1 }).status, 'wait'); // nextRetryAt not reached
+  assert.equal(q.receiveOnce(fail, { now: ch1[0].nextRetryAt }).status, 'retry');
+  const ch2 = q.pollAcks(ch1[0].nextRetryAt + 1);
+  assert.equal(ch2[0].status, 'DEAD');
+  assert.equal(fs.readdirSync(q.deadletter).length, 1); assert.equal(fs.readdirSync(q.outbox).length, 0);
+  const st = JSON.parse(fs.readFileSync(q.senderFile, 'utf8')); assert.equal(st.delivery[msg.messageId].deadReason, 'max_attempts');
+});
+
+test('bridge: tick timeout scheduling, nextRetryAt check and deadletter', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-tick-'));
+  const q = new BridgeQueue({ dshHome: root, maxAttempts: 2, retryBaseMs: 100, ackTimeoutMs: 100 });
+  q.enqueue(ev('e-tick')); const st = JSON.parse(fs.readFileSync(q.senderFile, 'utf8')); const d = Object.values(st.delivery)[0];
+  assert.equal(q.tick(d.createdAt + 50).length, 0);
+  const c1 = q.tick(d.createdAt + 200); assert.equal(c1[0].attempt, 2); assert.ok(c1[0].nextRetryAt > d.createdAt + 200);
+  assert.equal(q.tick(c1[0].nextRetryAt - 1).length, 0); // nextRetryAt not yet reached
+  const c2 = q.tick(c1[0].nextRetryAt); assert.equal(c2[0].status, 'DEAD');
+  assert.equal(fs.readdirSync(q.deadletter).length, 1);
+});
+
+test('bridge: sender/receiver state corruption throws E_STORAGE (no silent reset)', () => {
+  const q = mk(); q.enqueue(ev('e-c'));
+  fs.writeFileSync(q.senderFile, '{broken');
+  assert.throws(() => q.enqueue(ev('e-c2')), e => e.code === 'E_STORAGE');
+  const q2 = mk(); fs.writeFileSync(q2.receiverFile, '{broken');
+  assert.throws(() => q2.receiveOnce(() => {}), e => e.code === 'E_STORAGE');
+});
+
+test('bridge: orphan outbox message after enqueue crash is recovered', () => {
+  const q = mk();
+  const msg = { protocolVersion: '1.0', messageId: 'q_orphan', eventId: 'e-orphan', characterId: 'xiyue', entryId: 'android-pet', type: 'interaction.pet.tap', occurredAt: 1, payload: {}, createdAt: 1 };
+  fs.writeFileSync(path.join(q.outbox, '000000000001-q_orphan.json'), JSON.stringify(msg));
+  fs.writeFileSync(q.senderFile, JSON.stringify({ nextSeq: 1, delivery: {} })); // crash before state update
+  const rec = q.recover(); assert.ok(rec.changed.some(x => x.recovered === 'orphan_outbox'));
+  const st = JSON.parse(fs.readFileSync(q.senderFile, 'utf8'));
+  assert.equal(st.delivery.q_orphan.status, 'PENDING'); assert.equal(st.nextSeq, 2);
+  assert.equal(q.receiveOnce(() => {}, { now: 100 }).status, 'processed');
+});
+
+test('bridge: handler side effect done but ACK write fails -> retry uses same idempotencyKey, side effect once', () => {
+  const q = mk(); const msg = q.enqueue(ev('e-acl')); const effects = new Map(); let calls = 0;
+  const handler = (_msg, { idempotencyKey }) => { calls++; if (!effects.has(idempotencyKey)) effects.set(idempotencyKey, 1); };
+  const orig = q._atomicWrite.bind(q); let failOnce = true;
+  q._atomicWrite = (file, obj) => { if (failOnce && file === q._ackPath(msg.messageId)) { failOnce = false; throw new Error('crash before ack'); } return orig(file, obj); };
+  assert.throws(() => q.receiveOnce(handler, { now: 100 }), /crash before ack/);
+  assert.equal(calls, 1); assert.equal((fs.existsSync(q.receiverFile) ? JSON.parse(fs.readFileSync(q.receiverFile, 'utf8')) : { lastSeq: 0 }).lastSeq, 0);
+  assert.equal(q.receiveOnce(handler, { now: 101 }).status, 'processed');
+  assert.equal(calls, 2); assert.equal(effects.size, 1); // same event-level idempotencyKey -> one side effect
+});
+
+test('bridge: two processes enqueue concurrently without collision (queue lock)', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-conc-'));
+  const worker = path.join(process.cwd(), 'test', 'worker-enqueue.mjs');
+  const run = (i) => new Promise((resolve, reject) => {
+    const p = spawn(process.execPath, [worker, String(i)], { env: { ...process.env, TEST_HOME: root }, stdio: ['ignore', 'pipe', 'inherit'] });
+    let out = ''; p.stdout.on('data', d => out += d); p.on('error', reject); p.on('close', c => c === 0 ? resolve(out.trim()) : reject(new Error('worker ' + c)));
+  });
+  await Promise.all([run(1), run(2)]);
+  const q = new BridgeQueue({ dshHome: root }); const files = q._messageFiles(); const st = JSON.parse(fs.readFileSync(q.senderFile, 'utf8'));
+  assert.equal(files.length, 10); assert.equal(Object.keys(st.delivery).length, 10); assert.equal(st.nextSeq, 11);
+  assert.equal(new Set(files.map(f => f.seq)).size, 10);
+});
+
+test('bridge: crash after ACK before receiver state -> recover without re-running handler', () => {
+  const q = mk(); const msg = q.enqueue(ev('e-ackstate')); let calls = 0;
+  const orig = q._atomicWrite.bind(q); let failReceiverSave = true;
+  q._atomicWrite = (file, obj) => { if (failReceiverSave && file === q.receiverFile) { failReceiverSave = false; throw new Error('crash before receiver state'); } return orig(file, obj); };
+  assert.throws(() => q.receiveOnce(() => { calls++; }, { now: 100 }), /crash before receiver state/);
+  assert.equal(calls, 1); assert.ok(fs.existsSync(q._ackPath(msg.messageId)));
+  assert.equal(fs.existsSync(q.receiverFile), false);
+  const r = q.receiveOnce(() => { calls++; }, { now: 101 });
+  assert.equal(r.status, 'processed'); assert.equal(r.recovered, true); assert.equal(calls, 1);
+  assert.equal(JSON.parse(fs.readFileSync(q.receiverFile, 'utf8')).lastSeq, 1);
+});
+
+test('bridge: field validation rejects missing/invalid fields and quarantines message', () => {
+  const q = mk();
+  const bad = { protocolVersion: '1.0', messageId: 'q_bad', eventId: 'e-bad', characterId: '', entryId: 'android-pet', type: 'interaction.pet.tap', occurredAt: 1, payload: {}, createdAt: 1 };
+  fs.writeFileSync(path.join(q.outbox, '000000000001-q_bad.json'), JSON.stringify(bad));
+  const r = q.receiveOnce(() => {}, { now: 100 });
+  assert.equal(r.status, 'rejected');
+  assert.equal(fs.readdirSync(q.quarantine).length, 1);
+  assert.equal(JSON.parse(fs.readFileSync(q._ackPath('q_bad'), 'utf8')).status, 'rejected');
 });

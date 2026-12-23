@@ -30,6 +30,6 @@ try {
   else if (cmd === 'import') j(svc.import(ctx, { manifestPath: args[0], dryRun: args[1] !== 'apply', idempotencyKey: args[2] }));
   else if (cmd === 'migrate-legacy') j(svc.migrateLegacy(ctx, { sea: args[0] || 'xiyue', dryRun: args[1] !== 'apply', idempotencyKey: args[2] }));
   else if (cmd === 'conflicts') j(svc.conflictList(ctx, {}));
-  else if (cmd === 'resolve-conflict') j(svc.conflictResolve(ctx, { conflictId: args[0], action: args[1], reason: args[2] || '', idempotencyKey: args[3] }));
+  else if (cmd === 'resolve-conflict') j(svc.conflictResolve(ctx, { conflictId: args[0], action: args[1], expectedVersions: args[2] ? JSON.parse(args[2]) : {}, reason: args[3] || '', idempotencyKey: args[4] }));
   else { console.error('unknown command: ' + cmd); process.exitCode = 2; }
 } catch (e) { console.error(JSON.stringify({ code: e.code || 'E_INTERNAL', message: e.message })); process.exitCode = 1; }
