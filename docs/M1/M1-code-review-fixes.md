@@ -6,8 +6,7 @@
 
 ## 0. 仓库可见性
 
-`kab6729/dsh-mind-suite` 已通过 GitHub API 设为 **Private**（`private=true`）。
-README 中“private”与实际一致；未把审查资料公开。
+`kab6729/dsh-mind-suite` 当前为 **public**（审查读取需要），可见性由主人手动维护；本脚本不再改动仓库可见性。
 
 ## 1. 严重：`revise()` 绕过字段权限
 
@@ -92,5 +91,5 @@ README 中“private”与实际一致；未把审查资料公开。
 - [x] recall filters/time decay/graph（含测试）
 - [x] consolidate 输入校验（含测试）
 - [x] 工具层扩展 + 管理操作 owner CLI
-- [x] 仓库 private
+- [x] 仓库可见性按主人要求保持 public（脚本不改可见性）
 - [x] 测试 14/14；未触碰已安装插件/旧数据/旧仓库

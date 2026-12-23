@@ -3,7 +3,7 @@
 DSH Mind Suite — 以现有 DSH Mind 为根基的统一角色心智系统（设计阶段）。
 
 > 当前状态：**M1 设计 + MemoryService（第五轮 R1–R7 返修）；等待独立复审；未安装到本机、未迁移数据。**
-> 仓库为 private（含审查报告）；请勿公开或发给无关人员。
+> 仓库当前为 **public**（审查读取需要）；可见性由主人手动维护，脚本不再改动；请勿扩散给无关人员。
 
 ## 代码（初版 MemoryService）
 
@@ -12,9 +12,9 @@ DSH Mind Suite — 以现有 DSH Mind 为根基的统一角色心智系统（设
 - `test/bridge.test.mjs` — **12 个用例**：BridgeQueue 的不可变消息/投递元数据分离、去重、retry/nextRetryAt/maxAttempts、tick 超时、死信/quarantine、ACK 清理、状态损坏、孤儿恢复、ACK 写失败重放、双进程 enqueue。
 - `test/memory.test.mjs` — **24 个用例**：B1 幂等/作用域、B2 create revision、recall（纯读+filters+时间衰减+图扩展）、非破坏式巩固+逐条 expectedVersion+非法输入校验、quarantine/restricted/共享撤回、权限撤销后的幂等复查、日记 create revision、跨进程并发锁、revise 字段白名单、admin 非默认/0600 配置校验、journal 损坏检测与尾部恢复、锁所有权/活锁不被抢。运行：`node --test test/bridge.test.mjs test/memory.test.mjs`（合计 36 个用例）。
 - 第二轮整改记录：`docs/M1/M1-rectification-report.md`（B1–B7、C1–C7、三项技术边界）。
-- 第三轮代码复审整改：`docs/M1/M1-code-review-fixes.md`（revise 白名单、admin 身份、journal 校验/恢复、锁所有权、工具层、recall/consolidate 校验、仓库 private）。
+- 第三轮代码复审整改：`docs/M1/M1-code-review-fixes.md`（revise 白名单、admin 身份、journal 校验/恢复、锁所有权、工具层、recall/consolidate 校验）。
 - 管理员操作不注册为模型工具，使用 owner 本地 CLI：`node bin/mind-admin.mjs verify|recover|approve|reject|delete|sensitivity|migration-review`（admin 入口须在 0600 config 中由 owner 显式配置）。
-- 仓库已设为 private。
+- 仓库当前为 public（按主人要求，不再自动修改可见性）。
 - 第四轮补齐：`docs/M1/M1-round4-fixes.md`（conflict、export/import/backup/verify/rollback、legacy graph/diary → quarantine、bridge-queue Node 侧实现、兼容工具名测试）。
 - 第五轮复审返修：`docs/M1/M1-round5-fixes.md`（R1–R7：请求哈希/权限重查、mark_unknown 真实语义、import 预检、migrateLegacy dryRun 统计、BridgeQueue 重试/锁/恢复/损坏检测、测试）。
 - 仍未完成：Android Kotlin 原生侧、宿主级主体认证（D-07）、旧工具逐字兼容/raw chatlog、旧数据全量迁移（roles/profiles/heart/raw 等）、consolidate 摘要生成、向量检索。
