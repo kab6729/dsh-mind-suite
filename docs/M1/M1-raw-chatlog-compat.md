@@ -2,7 +2,7 @@
 
 - 目标：补齐此前标为未完成的「旧工具兼容性 / raw chatlog 原文柜接口」。
 - 范围：只读兼容旧 L3 原文柜与 `mind_find` / `mind_read` 工具语义；不改旧归档、不迁移、不改 v2 服务接口行为。
-- 修改：`lib/chatlog.js`（新增）、`lib/index.js`（`mind_find`/`mind_read` 工具适配）、`test/chatlog.test.mjs`（新增）、`README.md`。
+- 修改：`lib/chatlog.js`（新增/安全加固）、`lib/index.js`（`mind_find`/`mind_read` 工具适配）、`test/chatlog.test.mjs`（新增/安全与大小写用例）、`README.md`。
 
 ## 实现
 
@@ -17,7 +17,7 @@
 
 ```bash
 node --test test/bridge.test.mjs test/memory.test.mjs test/chatlog.test.mjs
-tests 51 / pass 51 / fail 0
+tests 53 / pass 53 / fail 0
 ```
 
 - `test/chatlog.test.mjs` 2 用例：旧 ref/日期/会话过滤、`findChat` 多词排序、`readChat` 上下文、只读（源文件字节不变）、插件工具层 `mind_find`/`mind_read` 输出。
@@ -27,3 +27,12 @@ tests 51 / pass 51 / fail 0
 - 旧 `mind_remember`/`mind_recall`/`mind_stats`/`mind_consolidate` 的参数/输出仍按 v2 语义，不是逐字兼容（`mind_consolidate` 旧行为为破坏式，不再复用）。
 - 旧数据全量迁移（roles/profiles/bindings/heart/raw chat 导入 v2）未做；本项只恢复旧原文柜只读接口。
 - Android Kotlin 侧、宿主级主体认证（D-07）、向量检索/自动摘要仍属后续项。
+
+
+## 后续安全加固（raw chatlog 安全修复）
+
+- `safeSid()` 拒绝 `.` 和 `..`；`sea` 增加同样的安全校验（仅 `[A-Za-z0-9._-]{1,64}`，拒绝 `.`/`..`），`chatRoot` 对非法 sea 返回 `null`。
+- 最终会话目录 `chatSessionDir()` 通过 `lstatSync` + `realpathSync` 校验：真实路径必须位于真实 chat 根目录之内，符号链接指向根目录外时返回 `null`；`findChat`/`readChat` 均拒绝该目录，`listChats`/`chatStats` 不计入。
+- 多词查询与单词查询统一大小写：`queryWords` 对多词 `toLowerCase()`，`findChat` 对文本 `toLowerCase()` 后匹配，单词/多词/混合大小写结果一致。
+- 测试新增 2 例（共 4 例）：路径穿越（`.`/`..`/`../evil`/绝对路径）、符号链接会话目录逃逸、混合大小写单词与多词查询。
+- 最终测试：`node --test test/bridge.test.mjs test/memory.test.mjs test/chatlog.test.mjs` → **53/53 通过**。

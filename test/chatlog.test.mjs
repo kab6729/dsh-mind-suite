@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { findChat, readChat, chatStats } from '../lib/chatlog.js';
+import { findChat, readChat, chatStats, chatRoot, chatSessionDir } from '../lib/chatlog.js';
 import { MemoryService } from '../lib/service.js';
 import { buildTools } from '../lib/index.js';
 
@@ -52,4 +52,54 @@ test('plugin tool layer: mind_find/mind_read use raw chatlog compatibility (read
   assert.ok(ctx.includes('→ 2026-12-20 10:00:02｜对方｜apple pie is good'));
   assert.ok(ctx.includes('banana'));
   assert.ok(fs.readFileSync(file).equals(before));
+});
+
+
+test('raw chatlog security: safeSid rejects . / ..; sea traversal rejected; symlink escape rejected', () => {
+  const { dshHome, dir } = fixture();
+  assert.equal(chatSessionDir(dshHome, 'xiyue', '.'), null);
+  assert.equal(chatSessionDir(dshHome, 'xiyue', '..'), null);
+  assert.equal(findChat(dshHome, 'xiyue', { query: 'apple', sessionId: '..' }).total, 0);
+  assert.equal(readChat(dshHome, 'xiyue', '2026-12-20:1:..', 2).ok, false);
+
+  assert.equal(chatRoot(dshHome, '../evil'), null);
+  assert.equal(chatRoot(dshHome, '..'), null);
+  assert.equal(findChat(dshHome, '../evil', { query: 'apple' }).total, 0);
+  assert.equal(findChat(dshHome, '..', { query: 'apple' }).total, 0);
+  assert.equal(readChat(dshHome, '../evil', '2026-12-20:1:s1', 2).ok, false);
+  assert.equal(readChat(dshHome, '..', '2026-12-20:1:s1', 2).ok, false);
+  assert.equal(chatStats(dshHome, '../evil').rows, 0);
+
+  // Symlink session directory pointing outside the expected chat root must be refused.
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'mind-chat-outside-'));
+  fs.writeFileSync(path.join(outside, '2026-12-20.jsonl'), JSON.stringify({ 时间: '2026-12-20 10:00:00', 侧: 'u', 序号: 1, 内容: 'outside secret apple' }) + '\n');
+  const chatBase = path.join(dshHome, 'mind', 'seas', 'xiyue', 'chat');
+  const link = path.join(chatBase, 'escape');
+  fs.symlinkSync(outside, link);
+  assert.equal(chatSessionDir(dshHome, 'xiyue', 'escape'), null);
+  assert.equal(findChat(dshHome, 'xiyue', { query: 'apple', sessionId: 'escape' }).total, 0);
+  assert.equal(readChat(dshHome, 'xiyue', '2026-12-20:1:escape', 2).ok, false);
+  assert.equal(chatStats(dshHome, 'xiyue').rows, 4); // symlink session not counted / no outside data
+});
+
+test('raw chatlog query case handling is consistent for single-word and multi-word queries', () => {
+  const dshHome = fs.mkdtempSync(path.join(os.tmpdir(), 'mind-chat-case-'));
+  const dir = path.join(dshHome, 'mind', 'seas', 'xiyue', 'chat', 's1'); fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, '2026-12-20.jsonl'), [
+    JSON.stringify({ 时间: '2026-12-20 10:00:00', 侧: 'u', 序号: 1, 内容: 'Hello APPLE Pie' }),
+    JSON.stringify({ 时间: '2026-12-20 10:00:01', 侧: 'a', 序号: 2, 内容: 'hello apple pie' }),
+  ].join('\n') + '\n');
+  for (const q of ['Apple', 'apple', 'APPLE']) {
+    const f = findChat(dshHome, 'xiyue', { query: q });
+    assert.equal(f.total, 2, q); assert.ok(f.words.every(w => w === w.toLowerCase()));
+  }
+  for (const q of ['Hello apple', 'hello APPLE', 'HELLO apple pie']) {
+    const f = findChat(dshHome, 'xiyue', { query: q });
+    assert.equal(f.total, 2, q);
+    assert.equal(f.items[0].missing.length, 0);
+    assert.ok(f.words.every(w => w === w.toLowerCase()));
+  }
+  const mixed = findChat(dshHome, 'xiyue', { query: 'Hello APPLE' });
+  assert.equal(mixed.items.some(x => x.text === 'Hello APPLE Pie'), true);
+  assert.equal(mixed.items.some(x => x.text === 'hello apple pie'), true);
 });
