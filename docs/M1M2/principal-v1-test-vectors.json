@@ -1,0 +1,73 @@
+{
+  "spec": "dsh-mind-principal-v1",
+  "note": "TEST-ONLY Ed25519 key seed. Never use for production.",
+  "domainSeparator": "DSH-MIND-SUITE-PRINCIPAL-V1\n",
+  "canonicalization": "RFC 8785-style canonical JSON (sorted ASCII keys, no whitespace, UTF-8, integers base-10); domain separator prefix + UTF-8 bytes",
+  "publicKey": {
+    "alg": "Ed25519",
+    "rawHex": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
+  },
+  "testKeySeedHex": "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+  "vectors": [
+    {
+      "claims": {
+        "v": 1,
+        "kid": "host-key-1",
+        "iss": "dsh-host",
+        "aud": "dsh-mind-suite",
+        "characterId": "xiyue",
+        "entryId": "dsh-main",
+        "actorId": "owner",
+        "sessionId": "session-1",
+        "iat": 1766500000,
+        "exp": 1766500060,
+        "jti": "nonce-0001"
+      },
+      "canonicalJson": "{\"actorId\":\"owner\",\"aud\":\"dsh-mind-suite\",\"characterId\":\"xiyue\",\"entryId\":\"dsh-main\",\"exp\":1766500060,\"iat\":1766500000,\"iss\":\"dsh-host\",\"jti\":\"nonce-0001\",\"kid\":\"host-key-1\",\"sessionId\":\"session-1\",\"v\":1}",
+      "signedBytesBase64": "RFNILU1JTkQtU1VJVEUtUFJJTkNJUEFMLVYxCnsiYWN0b3JJZCI6Im93bmVyIiwiYXVkIjoiZHNoLW1pbmQtc3VpdGUiLCJjaGFyYWN0ZXJJZCI6InhpeXVlIiwiZW50cnlJZCI6ImRzaC1tYWluIiwiZXhwIjoxNzY2NTAwMDYwLCJpYXQiOjE3NjY1MDAwMDAsImlzcyI6ImRzaC1ob3N0IiwianRpIjoibm9uY2UtMDAwMSIsImtpZCI6Imhvc3Qta2V5LTEiLCJzZXNzaW9uSWQiOiJzZXNzaW9uLTEiLCJ2IjoxfQ",
+      "signatureBase64Url": "RXrGclq5p7S4CwT92-6tO6F2pvMMmpob6I42K6zm2p1yUKLc91tYMjh1KCswOV-nFnTj3Z1Df_6ADA6iTKxRAg",
+      "token": "v1.eyJhY3RvcklkIjoib3duZXIiLCJhdWQiOiJkc2gtbWluZC1zdWl0ZSIsImNoYXJhY3RlcklkIjoieGl5dWUiLCJlbnRyeUlkIjoiZHNoLW1haW4iLCJleHAiOjE3NjY1MDAwNjAsImlhdCI6MTc2NjUwMDAwMCwiaXNzIjoiZHNoLWhvc3QiLCJqdGkiOiJub25jZS0wMDAxIiwia2lkIjoiaG9zdC1rZXktMSIsInNlc3Npb25JZCI6InNlc3Npb24tMSIsInYiOjF9.RXrGclq5p7S4CwT92-6tO6F2pvMMmpob6I42K6zm2p1yUKLc91tYMjh1KCswOV-nFnTj3Z1Df_6ADA6iTKxRAg",
+      "valid": true
+    },
+    {
+      "claims": {
+        "v": 1,
+        "kid": "host-key-1",
+        "iss": "dsh-android-host",
+        "aud": "dsh-mind-suite",
+        "characterId": "xiyue",
+        "entryId": "android-pet",
+        "actorId": "主人",
+        "iat": 1766500100,
+        "exp": 1766500160,
+        "jti": "nonce-0002"
+      },
+      "canonicalJson": "{\"actorId\":\"主人\",\"aud\":\"dsh-mind-suite\",\"characterId\":\"xiyue\",\"entryId\":\"android-pet\",\"exp\":1766500160,\"iat\":1766500100,\"iss\":\"dsh-android-host\",\"jti\":\"nonce-0002\",\"kid\":\"host-key-1\",\"v\":1}",
+      "signedBytesBase64": "RFNILU1JTkQtU1VJVEUtUFJJTkNJUEFMLVYxCnsiYWN0b3JJZCI6IuS4u-S6uiIsImF1ZCI6ImRzaC1taW5kLXN1aXRlIiwiY2hhcmFjdGVySWQiOiJ4aXl1ZSIsImVudHJ5SWQiOiJhbmRyb2lkLXBldCIsImV4cCI6MTc2NjUwMDE2MCwiaWF0IjoxNzY2NTAwMTAwLCJpc3MiOiJkc2gtYW5kcm9pZC1ob3N0IiwianRpIjoibm9uY2UtMDAwMiIsImtpZCI6Imhvc3Qta2V5LTEiLCJ2IjoxfQ",
+      "signatureBase64Url": "0Os8XnIaeX4N03_6PNZ0ZeQupe8YuV9Nff-I2LJNtCbU5Gat81URyrKvTouWk37V2CeGmT746gjpix-JZQr0DQ",
+      "token": "v1.eyJhY3RvcklkIjoi5Li75Lq6IiwiYXVkIjoiZHNoLW1pbmQtc3VpdGUiLCJjaGFyYWN0ZXJJZCI6InhpeXVlIiwiZW50cnlJZCI6ImFuZHJvaWQtcGV0IiwiZXhwIjoxNzY2NTAwMTYwLCJpYXQiOjE3NjY1MDAxMDAsImlzcyI6ImRzaC1hbmRyb2lkLWhvc3QiLCJqdGkiOiJub25jZS0wMDAyIiwia2lkIjoiaG9zdC1rZXktMSIsInYiOjF9.0Os8XnIaeX4N03_6PNZ0ZeQupe8YuV9Nff-I2LJNtCbU5Gat81URyrKvTouWk37V2CeGmT746gjpix-JZQr0DQ",
+      "valid": true
+    }
+  ],
+  "invalidVectors": [
+    {
+      "id": "tampered-entryId",
+      "claims": {
+        "v": 1,
+        "kid": "host-key-1",
+        "iss": "dsh-host",
+        "aud": "dsh-mind-suite",
+        "characterId": "xiyue",
+        "entryId": "dsh-admin",
+        "actorId": "owner",
+        "sessionId": "session-1",
+        "iat": 1766500000,
+        "exp": 1766500060,
+        "jti": "nonce-0001"
+      },
+      "signatureBase64Url": "RXrGclq5p7S4CwT92-6tO6F2pvMMmpob6I42K6zm2p1yUKLc91tYMjh1KCswOV-nFnTj3Z1Df_6ADA6iTKxRAg",
+      "expected": "E_SIGNATURE",
+      "note": "claims 的 entryId 被改为 dsh-admin；原签名只对应原 claims，验签必须失败"
+    }
+  ]
+}

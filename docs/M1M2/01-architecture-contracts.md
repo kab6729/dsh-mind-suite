@@ -74,6 +74,22 @@ Principal {
 }
 ```
 
+### 3.1.1 签名字节序列与规范化（v1）
+
+- `PrincipalClaims` 字段：`v`(整数 1)、`kid`、`iss`、`aud`、`characterId`、`entryId`、`actorId`、`sessionId?`、`iat`(整数秒)、`exp`(整数秒)、`jti`。不包含 `signature` 字段；`signature` 在传输层。
+- **CanonicalJSON**（v1）：UTF-8、无 BOM、无空白；对象 key 按 Unicode code point 升序（本 schema 的 key 均为 ASCII）；字符串按 JSON 最小转义（`"`、`\`、控制字符；非 ASCII 直接 UTF-8）；整数以 10 进制输出，无 `+`/前导零/小数；`sessionId` 缺失时省略该 key；对象中禁止 `null` 与未知字段。字段排序后的固定顺序为：
+  ```text
+  actorId, aud, characterId, entryId, exp, iat, iss, jti, kid, sessionId?, v
+  ```
+- **固定签名字节序列**：
+  ```text
+  SigningInput = UTF8("DSH-MIND-SUITE-PRINCIPAL-V1\n") || UTF8(CanonicalJSON)
+  Signature = Ed25519.sign(privateKey, SigningInput)
+  ```
+- **传输格式**（建议统一）：`principalToken = "v1." || base64url(CanonicalJSON) || "." || base64url(Signature)`，base64url 无 padding。验证端解码 payload 后必须重新规范化并确认与原字节一致；不一致直接拒绝；签名使用规范化后的 bytes 验证。
+- Node.js 与 Kotlin 共用测试向量：`docs/M1M2/principal-v1-test-vectors.json`。包含测试专用 Ed25519 seed/公钥、2 个有效 Principal（含无 `sessionId` 与中文 `actorId`）、1 个篡改 `entryId` 的无效向量；测试 seed 仅用于测试，禁止用于生产。已用 Node.js `crypto.sign/verify` 复算：2 个有效向量通过，篡改向量验签失败。
+- 验证实现必须共用上述字节序列与规范化规则；Node 端与 Android Kotlin 端各自实现后，应使用同一 JSON 向量文件做互操作测试。
+
 **密钥保护**
 
 - 私钥只在宿主侧生成/保存/使用：优先 Android Keystore（支持时使用硬件保护密钥），否则宿主管理的 app-private 加密密钥；私钥不得进入插件目录、配置、仓库、日志、插件可读环境变量或模型上下文。
