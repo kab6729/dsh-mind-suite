@@ -246,10 +246,10 @@ test('R8c: quarantine directory fsync failure -> E_STORAGE, cursor blocked, outb
       return origFsync.call(fs, fd);
     }
     dirFsyncs++;
-    let pathOfFd = null;
-    try { pathOfFd = path.resolve(fs.readlinkSync(`/proc/self/fd/${fd}`)); } catch {}
-    const isQuarantineDir = pathOfFd === null ? true : pathOfFd === quarantineReal;
-    if (isQuarantineDir && injected === 0) {
+    let pathOfFd;
+    try { pathOfFd = path.resolve(fs.readlinkSync(`/proc/self/fd/${fd}`)); }
+    catch (e) { throw new Error('cannot resolve directory fd path: ' + (e && e.message || e)); }
+    if (pathOfFd === quarantineReal && injected === 0) {
       injected++; injectedPath = pathOfFd;
       const e = new Error('EIO directory fsync'); e.code = 'EIO'; throw e;
     }
@@ -260,7 +260,7 @@ test('R8c: quarantine directory fsync failure -> E_STORAGE, cursor blocked, outb
   assert.ok(fileFsyncs >= 1, 'temp-file fsync ran before directory fsync');
   assert.equal(dirFsyncs, 1, 'the injected fsync was a directory fd, not a temp file');
   assert.equal(injected, 1, 'injected exactly once on the quarantine directory');
-  if (injectedPath) assert.equal(injectedPath, quarantineReal);
+  assert.equal(injectedPath, quarantineReal, 'injected fsync path must be the quarantine directory');
   assert.equal(fs.existsSync(q.receiverFile), false); // cursor not advanced
   assert.equal(fs.readFileSync(msgPath).equals(raw), true); // original outbox unchanged
   const r = q.receiveOnce(() => {}, { now: 101 });
