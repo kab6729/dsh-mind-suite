@@ -1,0 +1,29 @@
+# M1 旧原文柜 / 旧工具兼容（下一项定点）
+
+- 目标：补齐此前标为未完成的「旧工具兼容性 / raw chatlog 原文柜接口」。
+- 范围：只读兼容旧 L3 原文柜与 `mind_find` / `mind_read` 工具语义；不改旧归档、不迁移、不改 v2 服务接口行为。
+- 修改：`lib/chatlog.js`（新增）、`lib/index.js`（`mind_find`/`mind_read` 工具适配）、`test/chatlog.test.mjs`（新增）、`README.md`。
+
+## 实现
+
+- 原文柜路径保持旧格式：`$DSH_HOME/mind/seas/<sea>/chat/<sessionId>/<YYYY-MM-DD>.jsonl`，行字段 `时间/侧/序号/内容`。
+- `findChat(dshHome, sea, {query,from,to,sessionId,limit,offset})`：返回旧 ref `YYYY-MM-DD:line:sessionId`；多词命中排序、未命中词提示、日期/会话/分页过滤与旧实现一致；不写文件。
+- `readChat(dshHome, sea, ref, span)`：按旧 ref 读取前后上下文，`here` 标记目标行；非法 ref/文件缺失返回 `{ok:false,error}`。
+- `chatStats` 只读统计会话/行数。
+- `lib/index.js`：`mind_find` / `mind_read` 工具参数与输出改回旧原文柜语义（`query/from/to/session_id/limit/offset` 与 `ref/span`）；不改其他工具与服务 API。
+- sea 取 `DSH_MIND_SEA` 或服务 characterId（默认 xiyue）。
+
+## 测试
+
+```bash
+node --test test/bridge.test.mjs test/memory.test.mjs test/chatlog.test.mjs
+tests 51 / pass 51 / fail 0
+```
+
+- `test/chatlog.test.mjs` 2 用例：旧 ref/日期/会话过滤、`findChat` 多词排序、`readChat` 上下文、只读（源文件字节不变）、插件工具层 `mind_find`/`mind_read` 输出。
+
+## 仍未完成
+
+- 旧 `mind_remember`/`mind_recall`/`mind_stats`/`mind_consolidate` 的参数/输出仍按 v2 语义，不是逐字兼容（`mind_consolidate` 旧行为为破坏式，不再复用）。
+- 旧数据全量迁移（roles/profiles/bindings/heart/raw chat 导入 v2）未做；本项只恢复旧原文柜只读接口。
+- Android Kotlin 侧、宿主级主体认证（D-07）、向量检索/自动摘要仍属后续项。
