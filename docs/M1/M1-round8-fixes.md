@@ -2,7 +2,7 @@
 
 - 基线：`84235d378c51d8a1da60bb026c9c394f9c9ccdaf`
 - 范围：仅 R8 的 10 项定点修复；未重扫仓库、未改参考项目、未进 M2、未动 `dsh-mind-sea` / 本机已安装插件 / 真实数据。
-- 测试：`node --test test/bridge.test.mjs test/memory.test.mjs` → **48/48 通过**（30 Memory + 18 Bridge）。
+- 测试：`node --test test/bridge.test.mjs test/memory.test.mjs` → **49/49 通过**（30 Memory + 19 Bridge）。
 
 ## 修改文件
 
@@ -83,3 +83,10 @@ tests 45 / pass 45 / fail 0
 - **读取错误 vs JSON 解析错误**：`receiveOnce` 先以 Buffer 读取 outbox；读取失败抛 `E_STORAGE`，不推进游标、不写 quarantine；仅当读取成功后才做 JSON 解析，解析失败时以原始字节写入 quarantine（`_atomicWriteBytes` + fsync），成功后才推进接收游标。原 outbox 保持不变。
 - 测试：`R8b-1`（未知状态/缺 retryable/坏版本/坏 ackedAt 均 `E_STORAGE`；合法 ACK 仍 DONE）、`R8b-2`（读取失败注入：E_STORAGE、无游标推进、无空 quarantine、重试成功）、`R8b-3`（非法 UTF-8/JSON 字节原样保存在 quarantine 后推进游标）。
 - 实际测试结果：`node --test test/bridge.test.mjs test/memory.test.mjs` → **48/48 通过**。
+
+
+## R8c 复审阻断项补充
+
+- `_atomicWriteBytes()` 的 quarantine 目录 `fsync` 失败不再被吞掉：抛出带 `E_STORAGE` 的错误；`_quarantineRaw()` 包装并继续向上抛出；`receiveOnce()` 在推进接收游标/写 receiver state 之前因此失败。
+- 新增测试 `R8c`：注入 quarantine 目录 fsync 失败 → `receiveOnce` 抛 `E_STORAGE`、receiver 状态未写入（游标未推进）、原 outbox 字节不变；恢复后重新处理成功（rejected + 游标推进），quarantine 保存原始字节。
+- 最终测试结果：`node --test test/bridge.test.mjs test/memory.test.mjs` → **49/49 通过**（30 Memory + 19 Bridge）。

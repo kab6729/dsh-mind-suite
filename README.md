@@ -2,15 +2,15 @@
 
 DSH Mind Suite — 以现有 DSH Mind 为根基的统一角色心智系统（设计阶段）。
 
-> 当前状态：**M1 设计 + MemoryService（第五轮 R1–R7 返修 + R8 定点修复 + R8b 复审补丁）；等待独立复审；未安装到本机、未迁移数据。**
+> 当前状态：**M1 设计 + MemoryService（第五轮 R1–R7 返修 + R8 定点修复 + R8b/R8c 复审补丁）；等待独立复审；未安装到本机、未迁移数据。**
 > 仓库当前为 **public**（审查读取需要）；可见性由主人手动维护，脚本不再改动；请勿扩散给无关人员。
 
 ## 代码（初版 MemoryService）
 
 - `lib/service.js` — `MemoryService`：幂等写入、跨进程写锁、版本/Revision（create=prev 0/new 1）、非破坏式 consolidation、纯读 recall、entry/shared/system/quarantine 权限、共享审批/撤回、敏感级规则、`migrationReview`。
 - `lib/index.js` — Cordis 工具适配（固定 `dsh-main` 入口，不读 admin 选择环境变量；工具调用自动以 `exec.callId` 作为幂等键）。
-- `test/bridge.test.mjs` — **18 个用例**：BridgeQueue 的不可变消息/投递元数据分离、去重、retry/nextRetryAt/maxAttempts、tick 超时、死信/quarantine、ACK 清理、状态损坏、孤儿恢复、ACK 写失败重放、双进程 enqueue。
-- `test/memory.test.mjs` — **30 个用例**：B1 幂等/作用域、B2 create revision、recall（纯读+filters+时间衰减+图扩展）、非破坏式巩固+逐条 expectedVersion+非法输入校验、quarantine/restricted/共享撤回、权限撤销后的幂等复查、日记 create revision、跨进程并发锁、revise 字段白名单、admin 非默认/0600 配置校验、journal 损坏检测与尾部恢复、锁所有权/活锁不被抢。运行：`node --test test/bridge.test.mjs test/memory.test.mjs`（合计 48 个用例）。
+- `test/bridge.test.mjs` — **19 个用例**：BridgeQueue 的不可变消息/投递元数据分离、去重、retry/nextRetryAt/maxAttempts、tick 超时、死信/quarantine、ACK 清理、状态损坏、孤儿恢复、ACK 写失败重放、双进程 enqueue。
+- `test/memory.test.mjs` — **30 个用例**：B1 幂等/作用域、B2 create revision、recall（纯读+filters+时间衰减+图扩展）、非破坏式巩固+逐条 expectedVersion+非法输入校验、quarantine/restricted/共享撤回、权限撤销后的幂等复查、日记 create revision、跨进程并发锁、revise 字段白名单、admin 非默认/0600 配置校验、journal 损坏检测与尾部恢复、锁所有权/活锁不被抢。运行：`node --test test/bridge.test.mjs test/memory.test.mjs`（合计 49 个用例）。
 - 第二轮整改记录：`docs/M1/M1-rectification-report.md`（B1–B7、C1–C7、三项技术边界）。
 - 第三轮代码复审整改：`docs/M1/M1-code-review-fixes.md`（revise 白名单、admin 身份、journal 校验/恢复、锁所有权、工具层、recall/consolidate 校验）。
 - 管理员操作不注册为模型工具，使用 owner 本地 CLI：`node bin/mind-admin.mjs verify|recover|approve|reject|delete|sensitivity|migration-review`（admin 入口须在 0600 config 中由 owner 显式配置）。

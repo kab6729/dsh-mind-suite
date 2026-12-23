@@ -229,3 +229,21 @@ test('R8b-3: JSON parse failure preserves original bytes in quarantine before ad
   assert.equal(qbuf.equals(raw), true); // exact original bytes
   assert.equal(JSON.parse(fs.readFileSync(q.receiverFile, 'utf8')).lastSeq, 1);
 });
+
+test('R8c: quarantine directory fsync failure -> E_STORAGE, cursor blocked, outbox intact; retry recovers', () => {
+  const q = mk();
+  const raw = Buffer.from('{not valid json');
+  const name = '000000000001-dir-fsync.json';
+  const msgPath = path.join(q.outbox, name);
+  fs.writeFileSync(msgPath, raw);
+  const origFsync = fs.fsyncSync; let calls = 0;
+  fs.fsyncSync = function (fd) { calls++; if (calls === 2) { const e = new Error('EIO directory fsync'); e.code = 'EIO'; throw e; } return origFsync.call(fs, fd); };
+  try { assert.throws(() => q.receiveOnce(() => {}, { now: 100 }), e => e.code === 'E_STORAGE'); }
+  finally { fs.fsyncSync = origFsync; }
+  assert.equal(fs.existsSync(q.receiverFile), false); // cursor not advanced
+  assert.equal(fs.readFileSync(msgPath).equals(raw), true); // original outbox unchanged
+  const r = q.receiveOnce(() => {}, { now: 101 });
+  assert.equal(r.status, 'rejected'); assert.equal(r.reason, 'invalid_json');
+  assert.equal(JSON.parse(fs.readFileSync(q.receiverFile, 'utf8')).lastSeq, 1);
+  assert.equal(fs.readFileSync(path.join(q.quarantine, name)).equals(raw), true);
+});
