@@ -17,7 +17,7 @@
 
 ```bash
 node --test test/bridge.test.mjs test/memory.test.mjs test/chatlog.test.mjs
-tests 54 / pass 54 / fail 0
+tests 55 / pass 55 / fail 0
 ```
 
 - `test/chatlog.test.mjs` 2 用例：旧 ref/日期/会话过滤、`findChat` 多词排序、`readChat` 上下文、只读（源文件字节不变）、插件工具层 `mind_find`/`mind_read` 输出。
@@ -44,3 +44,11 @@ tests 54 / pass 54 / fail 0
 - `chatSessionDir()` 同时校验 `realpath(sessionDir)` 位于 `realpath(DSH_HOME)` 与已验证 `chat` 目录内；不再以 `realpath(chatRoot)` 作为安全基准。
 - 测试新增：`seas/<sea>` 指向外部目录、`chat` 指向外部目录时 `findChat`/`readChat`/`chatStats` 均拒绝读取；同一测试验证正常目录/会话仍可读。
 - 测试结果：`node --test test/bridge.test.mjs test/memory.test.mjs test/chatlog.test.mjs` → **54/54 通过**。
+
+
+## 文件级符号链接与读取绑定加固
+
+- 原文文件读取改为 `openSync(target, O_RDONLY | O_NOFOLLOW)` 单次打开；随后对同一 fd `fstatSync` 确认 regular file，并经 `/proc/self/fd/<fd>` 校验真实路径位于已验证会话目录内（不可用时退化为 realpath 校验），再从该 fd 读取。
+- `listDaysIn()` 只接受 `d.isFile()` 且日期文件名的条目，符号链接文件不列入；`readChat` 直接指向符号链接文件也会被 `O_NOFOLLOW` 拒绝。
+- 新增文件级符号链接测试：会话内文件符号链接指向外部文件、以及指向会话内文件的符号链接，`findChat`/`readChat`/`chatStats` 均不读取；正常文件仍可读。
+- 最终测试：`node --test test/bridge.test.mjs test/memory.test.mjs test/chatlog.test.mjs` → **55/55 通过**。

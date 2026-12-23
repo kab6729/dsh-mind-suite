@@ -131,3 +131,21 @@ test('raw chatlog security: seas/<sea> and chat root symlink escapes are rejecte
   assert.equal(findChat(dshHome, 'xiyue', { query: 'apple' }).total, 3);
   assert.equal(readChat(dshHome, 'xiyue', '2026-12-20:1:s1', 1).ok, true);
 });
+
+test('raw chatlog security: symlink files are refused at file level (outside and inside target)', () => {
+  const { dshHome, dir } = fixture();
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'mind-chat-file-outside-'));
+  const outsideFile = path.join(outside, '2026-12-22.jsonl');
+  fs.writeFileSync(outsideFile, JSON.stringify({ 时间: '2026-12-22 10:00:00', 侧: 'u', 序号: 1, 内容: 'outside file apple' }) + '\n');
+  fs.symlinkSync(outsideFile, path.join(dir, '2026-12-22.jsonl')); // file symlink escaping session dir
+  fs.symlinkSync(path.join(dir, '2026-12-20.jsonl'), path.join(dir, '2026-12-23.jsonl')); // symlink file even if target is inside same session
+
+  const f = findChat(dshHome, 'xiyue', { query: 'apple' });
+  assert.equal(f.total, 3); // original 3 rows only (dates 21 file too -> 4? fixture has 4 rows total, 3 with apple)
+  assert.equal(f.items.some(x => x.ref.startsWith('2026-12-22:')), false);
+  assert.equal(f.items.some(x => x.ref.startsWith('2026-12-23:')), false);
+  assert.equal(readChat(dshHome, 'xiyue', '2026-12-22:1:s1', 2).ok, false);
+  assert.equal(readChat(dshHome, 'xiyue', '2026-12-23:1:s1', 2).ok, false);
+  assert.equal(chatStats(dshHome, 'xiyue').rows, 4); // symlink files not counted
+  assert.equal(readChat(dshHome, 'xiyue', '2026-12-20:1:s1', 1).ok, true); // normal file still readable
+});
