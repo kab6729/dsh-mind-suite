@@ -26,7 +26,7 @@ type Result<T> = { ok: true; data: T; requestId: string }
 interface ApiError { code: string; message: string; retryable: boolean; details?: unknown; }
 ```
 - **幂等键（B1 统一规则）**：**所有会修改持久状态的操作必须带 `idempotencyKey`（≤128，字符串）**，包括 `remember/update/classify/archive/restore/delete/revise/relate/unlink/diary.write/reinforce/consolidate(apply=true)/conflict.detect/conflict.resolve/share.propose/share.approve/share.reject/share.revoke/import/backup/migrate/rollback/migration.review`。纯查询（`read/find/recall/timeline/review/access.check/stats/deduplicate(dryRun)/consolidate(dryRun=true)/revision.list`）不需要。唯一例外：读操作内部不写任何数据。
-  幂等键的作用域是 `(characterId, operationName, idempotencyKey)`：同键同语义重放返回首次结果（含首次 `id`/`version`/`revisionId`）；同键但载荷不同 → `E_CONFLICT`。记录持久于 `runtime/idempotency.jsonl`（保留 ≥30 天或与审计策略一致；返回结果引用，不复制正文）。**没有 key 的写请求一律 `E_VALIDATION`，不提供“无 key 也允许更新”的分支。**
+  幂等键的作用域是 `(characterId, entryId, actorId|"-", sessionId|"-", operationName, idempotencyKey)`（入口/主体/会话必须绑定，不能跨入口复用或借键取结果）：同键、同载荷且同上下文重放返回首次结果（含首次 `id`/`version`/`revisionId`）；同键但载荷不同 → `E_CONFLICT`。**返回缓存结果前必须重新检查当前权限（entry 权限、record 权限、sensitivity/restricted、共享撤回状态、scope）**；若已无权则返回 `E_FORBIDDEN`/`E_NOT_FOUND`，不得返回旧结果。记录持久于 `runtime/idempotency.jsonl`（保留 ≥30 天或与审计策略一致；返回结果引用，不复制正文）。**没有 key 的写请求一律 `E_VALIDATION`，不提供“无 key 也允许更新”的分支。**
 - 更新类操作带 `expectedVersion`；不匹配 → `E_VERSION_MISMATCH`。服务端按 character 串行化写入（MemoryService queue + lock）。
 - 所有时间字段为 Unix 毫秒（新写入）；旧数据映射产生的 null/秒值见 `memory-model.md`。
 - 排序稳定：分数相同按 `updatedAt` 降序，再按 `id` 字典序升序（便于测试复现）。
@@ -256,7 +256,7 @@ find(ctx, {
 
 - **单写者**：每 character 的 MemoryService 写队列串行；跨进程用文件锁（`runtime/locks/memory.lock`）；锁超时 `E_LOCK_TIMEOUT`（可重试）。
 - **读**：读最新已提交快照；不阻塞写入；recall/find 不产生写。
-- **版本**：更新类需 `expectedVersion`；并发更新只有一个成功，另一个 `E_VERSION_MISMATCH`。
+- **版本**：更新类需 `expectedVersion`；并发更新只有一个成功，另一个 `E_VERSION_MISMATCH`。**批量操作（consolidate、migration.review、批量 update 等）必须对每条被修改记录分别校验 `expectedVersion`（`expectedVersions` 映射）；任一不匹配则整批拒绝/回滚，不得只校验请求级一次、也不得部分应用。**
 - **幂等**：所有会写持久状态的操作必须带 `idempotencyKey`（见 §1）；重复请求返回原结果（含首次 `recordId/version/revisionId`）；写请求缺 key → `E_VALIDATION`。`expectedVersion` 仍用于并发冲突（两者互补：key 防重试重复，version 防并发覆盖）。
 - **事件驱动写入的 key 映射（B4）**：事件处理时 `idempotencyKey = "evt:" + characterId + ":" + consumerId + ":" + eventId + ":" + opSuffix`（如 `mem:1`）；`eventId` 必填且重试不变；详见 `event-spec.md` §3.1。
 - **事务**：单条记录写入（append 新版本 + revision + 索引更新）原子提交；多记录操作（share.approve 等）用临时文件批量提交/rename + 失败回滚；跨模块由 Core 事件重试补偿，Memory 层不写 Emotion/Relationship 文件。

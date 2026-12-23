@@ -145,8 +145,8 @@
   3. 记录回滚报告（时间、原因、v2 目录位置、v1 状态、未完成操作）。
 - **v2 新增数据的保全（强制）**：
   - 回滚后 v2 目录**不删除、不覆盖**；`manifest.json` 记录 `cutoverAt`（切流时间）与 `cutoverId`。
-  - 切流后的新增/变更通过 v2 的 records/revisions/relations/shares/raw 时间与版本识别；提供 `export(since=cutoverAt)`（admin/owner）导出**增量包**：包含新版本记录、所有 revision、新关系/共享/原文，以及 manifest+sha256；导出包必须可独立验证。
-  - 增量包可在**再次升级到 v2 时重新接入**（按原 id 导入；幂等；不得覆盖旧 id；冲突进报告），也可供 owner 以只读方式查看/人工审查（至少保留可读的导出与校验；不强制自动合并进 v1）。
+  - 切流后的新增/变更通过 v2 各 append-only 日志识别；提供 `export(since=cutoverAt)`（admin/owner）导出**增量包**。**覆盖范围必须包含全部状态变化**：新增/更新/软删（归档/恢复）记录版本、所有 revision（create/edit/correction/merge/split/archive/restore/classify/relate/unlink/conflict_resolve/share/revoke/delete_soft/quarantine_review）、relations（含 removed）、shares 的 propose/approve/reject/revoke 版本、conflicts、raw 原文新增行、sensitivity/privacy/status 变更、日记记录及派生索引（索引可带可重建标记）。导出使用各日志的提交顺序/游标与时间（cutover watermark），并对每个日志记录 `lastSeq/lastOffset`；manifest 带 schema、cutoverAt、各文件 sha256、counts、watermark。导出包必须可独立验证，**删除/撤回/权限变化必须能按原顺序重放**，不能只导 records。
+  - 增量包可在**再次升级到 v2 时重新接入**（按原 id/版本/日志顺序导入；幂等；不得覆盖旧 id；冲突进报告）；重放必须覆盖删除/撤回/权限变化（例如 revoked share 仍为 revoked、archived 仍为 archived、restricted 仍为 restricted），不得把已撤回权限恢复为开放；导出/接入前后用哈希与状态对照验证。
   - 回滚不得因为“旧系统看起来正常”而删除 v2 或跳过增量导出；在回滚报告中列出 v2 增量清单/数量/导出路径与校验结果。
 - 若 v2 在切换期间只读/未产生新数据，也需在报告中明确“增量=0”并给出扫描证据。
 - 回滚不需重写旧数据；旧文件 SHA-256 对照迁移前 manifest 验证一致。
@@ -159,7 +159,7 @@
 | R2 截断/边残留 | 新模型无硬 5000；旧数据截断风险在冻结后不触发；迁移后不再截断 |
 | R3 多写者无锁 | 切换前必须替换 FatFish 直写/旧 HTTP/夜间巩固；v2 单写者 + 版本 |
 | R4 无 schema/迁移记录 | v2 manifest/schema_version + migration id + 报告/回滚包 |
-| R5 入口归属未知 | legacy entry 映射（D-03）；privacyScope=entry；不自动 shared；allowlist |
+| R5 入口归属未知 | 统一 `privacyScope="quarantine"`、`sourceEntryId=null`（D-03 放行规则）；普通入口不可读；不自动 shared；只有 owner/admin 的 `migration.review` 放行 |
 | R6 ID/关系丢失 | id 原样；边→related_to 全量；orphan 报告；不自动重编号 |
 | R7 sourceType 缺失 | unknown；不臆造；legacy 保留 |
 | R8 三套存储未关联 | full backup；raw 独立；heart 只读索引；统一检索视图引用不混写 |

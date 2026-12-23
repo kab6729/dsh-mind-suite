@@ -63,7 +63,7 @@ interface SuiteEvent {
      → 失败：记录 attempt/nextRetryAt；指数退避重试；超阈值 → deadletter（仍保留，人工处理）
 ```
 
-- **幂等**：每个消费者按 `(consumerId, eventId)` 去重；副作用写成原子事务（例如 Memory `remember` 用 `eventId` 作为幂等键）。重复投递不得重复写记忆/情绪/关系/发送表达。
+- **幂等**：每个消费者按 `(consumerId, eventId)` 去重；副作用写成原子事务。由事件触发的 Memory 写入**不得**直接用 `eventId` 作为 Memory 幂等键，必须使用 §3.1 的派生键 `evt:<characterId>:<consumerId>:<eventId>:<opSuffix>`；重复投递不得重复写记忆/情绪/关系/发送表达。
 - **重试**：仅对 `retryable` 错误；指数退避 + 抖动；最大尝试次数配置（建议 10，可配）；超限进入 deadletter 并向 owner 报警，不静默丢。
 - **顺序**：同一 `(entryId, sessionId)` 保序；跨入口不保证全局顺序；依赖通过 `causationId` 表达。事件带时间戳，处理器需容忍乱序（按 occurredAt 排序/幂等）。
 - **恢复**：进程重启后读取 event journal 与 processed 表；未完成/未确认事件重放；deadletter 可重放（admin）。事件日志可分段/归档，但不丢未确认事件。
@@ -126,14 +126,14 @@ $DSH_HOME/bridge/events/
 ```
 - 路径中 `android-to-dsh` 的 sender=Android/receiver=DSH；`dsh-to-android` 反之。发送方**只**写自己的 `outbox/`、`deadletter/`、`state-sender.json`；接收方**只**写 `ack/`、`quarantine/`、`state-receiver.json`、并可在自己的 `outbox/` 写反向消息。双方都不修改/删除对方拥有的目录/文件。
 - `messageId/eventId` = UUIDv7，全局唯一；`messageId` 用于文件名/ACK 配对，`eventId` 用于幂等；`seq` 为发送方持久单调递增（12 位，持久化于 `state-sender.json`，重启取已用 max+1 继续）。**排序按 seq；缺号允许（发送失败/跳过），但接收方按游标顺序处理。**
-- 文件格式：`outbox` 消息含 `protocolVersion,messageId,eventId,characterId,entryId,sessionId?,type,occurredAt,payload,attempt,createdAt`。`attempt` 由发送方更新（重写自己文件时原子替换）。
+- 文件格式：`outbox` 业务消息**不可变**（发布后不再改写）：`protocolVersion,messageId,eventId,characterId,entryId,sessionId?,type,occurredAt,payload,createdAt`。**投递元数据（status, attempt, nextRetryAt, lastError, deadReason）只保存在发送方拥有的 `state-sender.json` 中，与业务消息分离**；重试只读取同一不可变文件，不修改 business payload/eventId/messageId，也不重写 outbox 文件。
 
 **发送方状态转移（每消息）：**
 ```text
 NEW ──写 tmp + fsync + rename 到 outbox/ + fsync(dir)──> PENDING（提交点）
 PENDING ──收到 ACK processed|duplicate──> 删除 outbox 文件 ──> DONE
 PENDING ──收到 ACK rejected|unsupported_version(terminal)──> 移动(rename)到 deadletter/ ──> DEAD
-PENDING ──ACK error(retryable) 或超时──> 以退避(1s→60s)重试：读/写自己的 outbox（attempt+1），不变更 eventId ──> PENDING
+PENDING ──ACK error(retryable) 或超时──> 在 state-sender.json 更新 attempt/nextRetryAt，以退避(1s→60s)重试；重新读取同一不可变 outbox 文件，不重写消息、不改变 eventId/messageId/payload ──> PENDING
 PENDING ──达到最大尝试次数──> 移动到 deadletter/，记录 state（不自动删除）──> DEAD
 ```
 - 崩溃/持久化顺序：**outbox 文件 rename 完成即为“已提交”**；rename 前的 tmp 文件不视为消息（启动清理残留 tmp，不算失败）。发送方启动扫描 `outbox/`（未 ACK 继续等待/重试）与 `deadletter/`（仅报告，不自动重试）；`state-sender.json` 仅用于 seq/退避计时，丢失可重建（取文件名 max seq）。
@@ -146,7 +146,7 @@ PENDING ──达到最大尝试次数──> 移动到 deadletter/，记录 sta
 ```
 - **ACK 写入顺序**：ack 先写 `ack/.tmp-<messageId>` → fsync → rename 到 `ack/<messageId>.json` → fsync(dir)。ACK 是接收方对消息的唯一确认；`processed` 仅在副作用已落盘/事务提交后写；`duplicate` 可对有 processed 记录的重放消息直接写。接收方崩溃在“副作用完成、ACK 未写”之间：重启后重读同一消息，按 `(consumerId,eventId)` 去重并返回 duplicate/processed ACK；不重复副作用。
 - **ACK 清理**：接收方仅在对应 outbox 文件已不存在且超过宽限期（如 24h）后删除 ack（ack 属接收方写入）；接收方始终保留 `(consumerId,eventId)` 去重记录；发送方若在 ack 被清理后重发同一 eventId，接收方应返回 `duplicate` 的 ACK（从持久去重记录）并结束。**不允许因清理 ACK 而丢消息或重做副作用。**
-- **重试语义**：发送方的“重发”= 重新读取/原子重写自己的 outbox 文件（attempt+1）并等待接收方轮询；消息内容（eventId/payload）不变。接收方暂时失败时保持队头阻塞，直到可重试成功；不静默跳过。
+- **重试语义**：发送方的“重发”= 在 `state-sender.json` 记录 attempt/nextRetryAt，并让接收方继续读取**同一不可变 outbox 文件**（业务消息不重写；eventId/messageId/payload 不变）；接收方暂时失败时保持队头阻塞，直到可重试成功；不静默跳过。
 - **deadletter**：terminal failure（rejected/unsupported）或超过最大尝试 → 发送方 move 到自己的 `deadletter/`；永不自动删除；记录 `state-sender.json`；owner/admin 可导出/重放/清理（清理需审计）。`quarantine/` 由接收方保存非法原文（不删）；同样不自动清理。
 - **版本不兼容**：接收方校验 `protocolVersion`（如 "1.0"）；不支持则写 `unsupported_version` ACK（terminal）并保留 quarantine 副本；不做隐式降级。
 - **体积/格式**：单消息 payload 建议 ≤256KB；超出使用附件/引用；JSON 必须可解析；损坏消息进入 quarantine + rejected ACK，不阻塞其他（终态可跳过 cursor）。

@@ -1,0 +1,15 @@
+{
+  "name": "dsh-mind-suite",
+  "version": "0.1.0",
+  "description": "DSH Mind Suite — 统一角色心智系统的记忆核心（M1 契约初版实现：幂等、版本/revision、非破坏式巩固、权限域与 quarantine；未触碰本机已安装插件）",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./service": "./lib/service.js",
+    "./package.json": "./package.json"
+  },
+  "files": ["lib", "cordis.patch.yml", "README.md", "docs"],
+  "license": "MIT",
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
+}

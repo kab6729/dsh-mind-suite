@@ -63,13 +63,7 @@ interface MemoryRecord {
 
   rawArchiveRefs?: string[];         // 原文柜记录引用（可选）
   metadata?: Record<string, unknown>; // 受限扩展（如 Diary 的 mood/label；不得超过 4KB）
-  legacy?: {
-    sea?: string; rootFile?: string;
-    level?: string; weight?: number; hits?: number; raw?: string;
-    source?: string; createdAtSec?: number; updatedAtSec?: number;
-    timeText?: string; mood?: string; name?: string;
-    migrationFlags?: string[];       // 例: "unclassified","unknown-entry","source-unknown"
-  };
+  legacy?: LegacyMetadata;           // 旧数据迁移元数据（见下方完整定义）
   provenance?: {
     method: "tool" | "event" | "import" | "migration" | "system";
     requestId?: string;
@@ -77,6 +71,41 @@ interface MemoryRecord {
   };
 }
 ```
+
+### 2.0.1 `LegacyMetadata`（C7 正式定义）
+
+```ts
+interface LegacyMetadata {
+  // 来源定位（记录迁移自哪里；不改变原值）
+  sea?: string;                      // 旧识海名：xiyue/global
+  sourceGroup?: "xiyue" | "global" | "root" | string; // 旧数据分组；root=根级遗留
+  rootFile?: string;                 // 根级遗留文件相对路径（如 mind/mind_graph.json）
+  sourceFile?: string;               // 原始文件相对路径（日记/原文等）
+  lineNo?: number;                   // 原始文件行号（1-based，仅日志/原文/日记）
+  // 节点旧字段（原样保留；不当作新语义）
+  level?: "core" | "important" | "normal" | string;
+  weight?: number;
+  hits?: number;
+  raw?: string;
+  source?: "owner" | "self" | "group" | "web" | string;
+  createdAtSec?: number;             // 旧 Unix 秒；新字段用 ms
+  updatedAtSec?: number;
+  // 日记旧字段
+  timeText?: string;                 // 旧时间字符串 YYYY-MM-DD HH:mm（不可解析时保留）
+  mood?: string;
+  name?: string;                     // 旧命名（如节点 name/label，若有）
+  // 关系旧字段
+  tag?: string;                      // 旧边 tag
+  originalWeight?: number;           // 旧边 weight
+  fromSea?: string;                  // 旧边来源 sea
+  // 迁移判定/标记
+  proposedSource?: string;           // 迁移时记录的原属建议（仅参考，不作为权限）
+  duplicateId?: string;              // 跨文件 ID 冲突时（冲突未解决前不得迁移）
+  migrationFlags?: string[];         // "unclassified","source-unknown","quarantine","dangling" 等
+  extra?: Record<string, unknown>;   // 其它未映射原字段（不得丢）
+}
+```
+约束：`legacy` 只增不改（迁移后不再写）；不得用 `legacy` 作为权限判断依据（权限只看 `privacyScope/sourceEntryId` 等新字段）；未知字段放 `extra`，不能丢弃。旧字段与新字段冲突时，以新字段为准，旧值保留在 `legacy` 供对账。
 
 ### 2.1 `type`（多标签，可扩展）
 建议词表（来自方案）：
@@ -113,7 +142,7 @@ active ──merge──> archived (supersededBy=canonicalId)  [原记录保留�
 | `quarantine`（待审隔离域，B3） | **仅 owner/admin**；任何入口（含旧 allowlist）默认不可读 | 仅迁移/导入/管理员（owner/admin）；不可由普通 `remember` 写入 | 用于旧数据未知归属/待审；`sourceEntryId` 必须为 null；不得伪装为普通 entry；只能经 owner/admin 的 `migration.review` 显式改到 `entry/shared/system` 并留 revision/审计 |
 
 - 一个记录的 `privacyScope` 是**权威**；索引/缓存/摘要必须继承同一 scope（不得通过共享摘要泄露私有内容）。
-- **敏感性规则（B7）**：`sensitive` 记录不得自动共享/不得自动导出；`restricted` 记录仅 owner/admin 可读，不进入模型提示、公共检索、共享候选或普通导出，除非 owner 对该记录/操作显式批准并审计；`unknown` 按 `sensitive` 的最严默认处理（不得自动共享/外发）。
+- **敏感性规则（B7）**：`sensitive` 记录不得自动共享/不得自动导出；`restricted` 记录仅 owner/admin 可读，**默认永不进入普通模型上下文/公共检索/共享候选/普通导出**（如未来需要特殊处理，另立受控流程，不走普通上下文注入例外）；`unknown` 按 `sensitive` 的最严默认处理（不得自动共享/外发）。
 - 共享撤回：`share` 状态 `revoked`；由该共享产生的 `shared` 记录/派生摘要必须不可再读（可 `status=archived` 或 `revoked` 标记），源私有记录不变；索引/缓存按 scope epoch 失效。
 
 ---

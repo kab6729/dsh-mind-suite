@@ -2,8 +2,16 @@
 
 DSH Mind Suite — 以现有 DSH Mind 为根基的统一角色心智系统（设计阶段）。
 
-> 当前状态：**M1 设计完成，等待用户/审查方确认；尚未开始 M2/M3，不包含可运行代码。**
+> 当前状态：**M1 设计（第二轮整改后）+ MemoryService 初版代码已提交；等待审查；未安装到本机、未迁移数据。**
 > 仓库为 private（含审查报告）；请勿公开或发给无关人员。
+
+## 代码（初版 MemoryService）
+
+- `lib/service.js` — `MemoryService`：幂等写入、跨进程写锁、版本/Revision（create=prev 0/new 1）、非破坏式 consolidation、纯读 recall、entry/shared/system/quarantine 权限、共享审批/撤回、敏感级规则、`migrationReview`。
+- `lib/index.js` — Cordis 工具适配（`mind_remember` 等；工具调用自动以 `exec.callId` 作为幂等键）。
+- `test/memory.test.mjs` — 8 个用例：B1 幂等/作用域、B2 create revision、recall 纯读、非破坏式巩固+逐条 expectedVersion、quarantine/restricted/共享撤回、权限撤销后的幂等复查、日记 create revision、跨进程并发锁。运行：`node --test test/memory.test.mjs`。
+- 第二轮整改记录：`docs/M1/M1-rectification-report.md`（B1–B7、C1–C7、三项技术边界）。
+- 本机已安装的旧插件与运行数据未被修改；新插件未安装，数据未迁移。
 
 ## 目录
 

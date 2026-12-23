@@ -21,7 +21,7 @@
 - 一个入口的 `allowedScopes` 默认 `[entry, shared, system]`；可被 owner 收紧（如仅 entry）。
 - 没有有效 entry/ctx：`E_UNAUTHORIZED`，**不存在默认回落 xiyue**（修复 M0 发现）。
 - 其他入口私有：默认禁止；`E_NOT_FOUND`（不暴露存在性）。
-- 敏感性：`restricted` 仅 owner/admin 可读，不进入模型提示/共享/普通导出；`sensitive`/`unknown` 仅源入口 + owner/admin 可读且不自动共享；未知旧数据默认在 quarantine（按敏感处理），不得自动共享/导出到普通 v2 Memory 检索。
+- 敏感性：`restricted` 仅 owner/admin 可读，**默认永不进入普通模型上下文/共享/普通导出**（特殊处理另立受控流程）；`sensitive`/`unknown` 仅源入口 + owner/admin 可读且不自动共享；未知旧数据默认在 quarantine（按敏感处理），不得自动共享/导出到普通 v2 Memory 检索。
 
 ## 2. 入口 × 域 读写矩阵
 

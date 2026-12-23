@@ -1,0 +1,4 @@
+# dsh-mind-suite bundle layer
+- insert:
+    - id: dsh-mind-suite
+      name: 'dsh-mind-suite'
