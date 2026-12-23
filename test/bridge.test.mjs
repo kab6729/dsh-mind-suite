@@ -143,3 +143,45 @@ test('bridge: field validation rejects missing/invalid fields and quarantines me
   assert.equal(fs.readdirSync(q.quarantine).length, 1);
   assert.equal(JSON.parse(fs.readFileSync(q._ackPath('q_bad'), 'utf8')).status, 'rejected');
 });
+
+test('R8-7: corrupt ACK is detected (E_STORAGE + quarantine copy), never treated as missing', () => {
+  const q = mk(); const msg = q.enqueue(ev('e-ack-corrupt'));
+  fs.writeFileSync(q._ackPath(msg.messageId), '{not valid json');
+  let calls = 0;
+  assert.throws(() => q.receiveOnce(() => { calls++; }, { now: 100 }), e => e.code === 'E_STORAGE');
+  assert.equal(calls, 0);
+  assert.ok(fs.readdirSync(q.quarantine).some(f => f.startsWith('ack-')));
+  assert.throws(() => q.pollAcks(100), e => e.code === 'E_STORAGE');
+});
+
+test('R8-8: quarantine persistence failure keeps receiver cursor blocked and exposes E_STORAGE', () => {
+  const q = mk();
+  fs.writeFileSync(path.join(q.outbox, '000000000001-bad.json'), '{not json');
+  const orig = q._quarantineRaw.bind(q);
+  q._quarantineRaw = () => { const e = new Error('quarantine disk full'); e.code = 'E_STORAGE'; throw e; };
+  assert.throws(() => q.receiveOnce(() => {}, { now: 100 }), e => e.code === 'E_STORAGE');
+  assert.equal(fs.existsSync(q.receiverFile), false); // cursor never advanced
+  assert.equal(fs.existsSync(path.join(q.outbox, '000000000001-bad.json')), true);
+  q._quarantineRaw = orig;
+  assert.equal(q.receiveOnce(() => {}, { now: 101 }).status, 'rejected');
+  assert.equal(JSON.parse(fs.readFileSync(q.receiverFile, 'utf8')).lastSeq, 1);
+  assert.equal(fs.readdirSync(q.quarantine).length, 1);
+});
+
+test('R8-9: processed dedupe key is scoped by characterId + consumerId + eventId', () => {
+  const q = mk(); let calls = 0;
+  q.enqueue({ ...ev('e-pkey'), characterId: 'xiyue' });
+  q.enqueue({ ...ev('e-pkey'), characterId: 'luna' });
+  q.enqueue({ ...ev('e-pkey'), characterId: 'xiyue' });
+  q.enqueue({ ...ev('e-pkey'), characterId: 'xiyue' });
+  assert.equal(q.receiveOnce(() => { calls++; }, { consumerId: 'c1', now: 1 }).status, 'processed');
+  assert.equal(q.receiveOnce(() => { calls++; }, { consumerId: 'c1', now: 2 }).status, 'processed'); // different character
+  assert.equal(q.receiveOnce(() => { calls++; }, { consumerId: 'c1', now: 3 }).status, 'duplicate'); // same char+consumer+event
+  assert.equal(q.receiveOnce(() => { calls++; }, { consumerId: 'c2', now: 4 }).status, 'processed'); // different consumer
+  assert.equal(calls, 3);
+  const rs = JSON.parse(fs.readFileSync(q.receiverFile, 'utf8'));
+  const keys = Object.keys(rs.processed);
+  assert.ok(keys.some(k => k.includes('"xiyue"') && k.includes('"c1"')));
+  assert.ok(keys.some(k => k.includes('"luna"') && k.includes('"c1"')));
+  assert.ok(keys.some(k => k.includes('"xiyue"') && k.includes('"c2"')));
+});

@@ -403,7 +403,7 @@ test('R4: import precheck rejects wrong character, tampered manifest, bad struct
   // bad structural field with recomputed hashes
   const bundlePath = path.join(path.dirname(mfPath), 'bundle.json'); const bundle = JSON.parse(fs.readFileSync(bundlePath, 'utf8'));
   const cm = bundle.commits.find(c => (c.changes?.records || []).length); cm.changes.records[0].content = 123;
-  bundle.sha256 = sha(canonical({ format: bundle.format, schemaVersion: bundle.schemaVersion, characterId: bundle.characterId, generatedAt: bundle.generatedAt, since: bundle.since, watermark: bundle.watermark, commits: bundle.commits }));
+  bundle.sha256 = sha(canonical({ format: bundle.format, schemaVersion: bundle.schemaVersion, characterId: bundle.characterId, generatedAt: bundle.generatedAt, sinceSeq: bundle.sinceSeq, watermark: bundle.watermark, commits: bundle.commits }));
   const btext = JSON.stringify(bundle, null, 2); fs.writeFileSync(bundlePath, btext);
   const mf3 = JSON.parse(origManifest); mf3.files['bundle.json'] = { sha256: sha(Buffer.from(btext)), bytes: Buffer.byteLength(btext) }; fs.writeFileSync(mfPath, JSON.stringify(mf3));
   const sBad = new MemoryService({ dshHome: fs.mkdtempSync(path.join(os.tmpdir(), 'mind-badimp-')) });
@@ -418,7 +418,7 @@ test('R5: migrateLegacy dryRun reports conflicts/invalid/dangling/duplicates/ski
   const gf = path.join(legacyDir, 'mind_graph.json'); const df = path.join(legacyDir, 'diary', 'riji.jsonl');
   fs.writeFileSync(gf, JSON.stringify({ version: 1, nodes: [
     { id: 'n1', text: 'one', level: 'core', tags: [], source: 'owner', created: 1, updated: 1, weight: 1, hits: 0, raw: '' },
-    { id: 'n1', text: 'duplicate id', level: 'core', tags: [], source: 'owner', created: 1, updated: 1, weight: 1, hits: 0, raw: '' },
+    { id: 'n1', text: 'one', level: 'core', tags: [], source: 'owner', created: 1, updated: 1, weight: 1, hits: 0, raw: '' },
     { id: 'n2', text: 'two', level: 'core', tags: [], source: 'owner', created: 1, updated: 1, weight: 1, hits: 0, raw: '' },
     { id: 'bad' },
   ], edges: [['n1', 'n2', 0.6, 't'], ['n1', 'n2', 0.6, 't'], ['n1', 'missing', 0.6, 't'], ['badshape']] }));
@@ -438,4 +438,115 @@ test('R5: migrateLegacy dryRun reports conflicts/invalid/dangling/duplicates/ski
   const dry3 = svc.migrateLegacy(admin, { sea: 'xiyue', dryRun: true });
   assert.equal(dry3.ok, false); assert.ok(dry3.conflicts >= 1); assert.ok(dry3.conflictIds.includes('n1'));
   errCode(() => svc.migrateLegacy(admin, { sea: 'xiyue', dryRun: false, idempotencyKey: 'k-mg2' }), 'E_CONFLICT');
+});
+
+test('R8-1: idempotent replay tolerates normal archived records, still rejects restricted/revoked', () => {
+  const { svc } = setup();
+  const r = svc.remember(main, { content: 'replay archive', ...base, idempotencyKey: 'k-ra' });
+  const ar = svc.archive(main, { id: r.record.id, expectedVersion: 1, reason: 'ok', idempotencyKey: 'k-rarch' });
+  const again = svc.archive(main, { id: r.record.id, expectedVersion: 1, reason: 'ok', idempotencyKey: 'k-rarch' });
+  assert.equal(again.record.version, ar.record.version); assert.equal(again.record.status, 'archived');
+  const replayRemember = svc.remember(main, { content: 'replay archive', ...base, idempotencyKey: 'k-ra' });
+  assert.equal(replayRemember.record.id, r.record.id);
+  // restricted/revoked still denied on replay
+  const src = svc.remember(main, { content: 'revokable', ...base, sensitivity: 'normal', idempotencyKey: 'k-rv-src' }).record;
+  const sp = svc.sharePropose(main, { sourceMemoryId: src.id, reason: 'ok', idempotencyKey: 'k-rv-p' }).share;
+  svc.shareApprove(admin, { shareId: sp.id, reason: 'ok', idempotencyKey: 'k-rv-a' });
+  svc.shareRevoke(main, { shareId: sp.id, reason: 'undo', idempotencyKey: 'k-rv-r' });
+  errCode(() => svc.shareApprove(admin, { shareId: sp.id, reason: 'ok', idempotencyKey: 'k-rv-a' }), 'E_FORBIDDEN');
+});
+
+test('R8-2: migration same ID same content = duplicate; same ID different content = both records + open conflict', () => {
+  const { svc, root } = setup();
+  const legacyDir = path.join(root, 'mind', 'seas', 'xiyue'); fs.mkdirSync(path.join(legacyDir, 'diary'), { recursive: true });
+  const gf = path.join(legacyDir, 'mind_graph.json');
+  fs.writeFileSync(gf, JSON.stringify({ version: 1, nodes: [
+    { id: 'same', text: 'same text', level: 'core', tags: [], source: 'owner', created: 1, updated: 1, weight: 1, hits: 0, raw: '' },
+    { id: 'same', text: 'same text', level: 'core', tags: [], source: 'owner', created: 1, updated: 1, weight: 1, hits: 0, raw: '' },
+    { id: 'diff', text: 'text A', level: 'core', tags: [], source: 'owner', created: 1, updated: 1, weight: 1, hits: 0, raw: '' },
+    { id: 'diff', text: 'text B', level: 'core', tags: [], source: 'owner', created: 1, updated: 1, weight: 1, hits: 0, raw: '' },
+  ], edges: [] }));
+  const dry = svc.migrateLegacy(admin, { sea: 'xiyue', dryRun: true });
+  assert.equal(dry.stats.nodes.duplicate, 1); assert.equal(dry.stats.nodes.contentConflict, 1); assert.equal(dry.contentConflicts, 1);
+  const mig = svc.migrateLegacy(admin, { sea: 'xiyue', dryRun: false, idempotencyKey: 'k-r8-dup' });
+  assert.equal(mig.stats.nodes.contentConflict, 1);
+  const recDiff = svc.read(admin, { id: 'diff', includeArchived: true }).record;
+  assert.equal(recDiff.content, 'text A');
+  const list = svc.conflictList(admin, { status: 'open' }).items;
+  assert.equal(list.length, 1); assert.equal(list[0].kind, 'legacy_duplicate_id');
+  const dupId = list[0].recordIds.find(id => id !== 'diff');
+  const recDup = svc.read(admin, { id: dupId, includeArchived: true }).record;
+  assert.equal(recDup.content, 'text B'); assert.equal(recDup.legacy.originalNodeId, 'diff');
+  assert.equal(svc.stats(admin).total, 3); // same-id same-content duplicate was skipped; diff + diff-dup kept
+  assert.equal(svc.read(admin, { id: 'same', includeArchived: true }).record.content, 'same text');
+});
+
+test('R8-3: import rejects missing references for relation/revision/share/conflict', () => {
+  const { svc, root } = setup();
+  const a = svc.remember(main, { content: 'ref a', ...base, sensitivity: 'normal', idempotencyKey: 'k-rf-a' }).record;
+  const b = svc.remember(main, { content: 'ref b', ...base, idempotencyKey: 'k-rf-b' }).record;
+  svc.relate(main, { fromId: a.id, toId: b.id, idempotencyKey: 'k-rf-rel' });
+  const sp = svc.sharePropose(main, { sourceMemoryId: a.id, idempotencyKey: 'k-rf-sp' }).share;
+  svc.shareApprove(admin, { shareId: sp.id, idempotencyKey: 'k-rf-sa' });
+  svc.conflictDetect(main, { pairs: [{ aId: a.id, bId: b.id }], idempotencyKey: 'k-rf-cf' });
+  const exp = svc.export(admin, { outDir: path.join(root, 'r8-exp'), idempotencyKey: 'k-rf-exp' });
+  const dir = path.dirname(exp.manifestPath); const bundlePath = path.join(dir, 'bundle.json'); const mfPath = exp.manifestPath;
+  const origBundle = JSON.parse(fs.readFileSync(bundlePath, 'utf8')); const origMf = JSON.parse(fs.readFileSync(mfPath, 'utf8'));
+  const freshTarget = () => { const s = new MemoryService({ dshHome: fs.mkdtempSync(path.join(os.tmpdir(), 'mind-rf-')) }); s.setConfig({ characterId: 'xiyue', entries: { ...DEFAULT_ENTRIES, admin: { permissions: ['memory.read','memory.admin'], allowedScopes: ['entry','shared','system','quarantine'] } } }); return s; };
+  const mutations = [
+    (b) => { const cm = b.commits.find(x => (x.changes?.relations || []).length); cm.changes.relations[0].fromId = 'missing_record'; },
+    (b) => { const cm = b.commits.find(x => (x.changes?.revisions || []).length); cm.changes.revisions[0].memoryId = 'missing_record'; },
+    (b) => { const cm = b.commits.find(x => (x.changes?.shares || []).length); cm.changes.shares[0].sourceMemoryId = 'missing_record'; },
+    (b) => { const cm = b.commits.find(x => (x.changes?.conflicts || []).length); cm.changes.conflicts[0].recordIds[0] = 'missing_record'; },
+  ];
+  for (const mut of mutations) {
+    const bundle = JSON.parse(JSON.stringify(origBundle)); mut(bundle);
+    bundle.sha256 = sha(canonical({ format: bundle.format, schemaVersion: bundle.schemaVersion, characterId: bundle.characterId, generatedAt: bundle.generatedAt, sinceSeq: bundle.sinceSeq, watermark: bundle.watermark, commits: bundle.commits }));
+    const btext = JSON.stringify(bundle, null, 2); fs.writeFileSync(bundlePath, btext);
+    const mf = JSON.parse(JSON.stringify(origMf)); mf.files['bundle.json'] = { sha256: sha(Buffer.from(btext)), bytes: Buffer.byteLength(btext) }; fs.writeFileSync(mfPath, JSON.stringify(mf));
+    errCode(() => freshTarget().import(admin, { manifestPath: mfPath, dryRun: true }), 'E_VALIDATION');
+  }
+});
+
+test('R8-4: rollback rejects backup manifest from another character', () => {
+  const { svc, root } = setup();
+  const bk = svc.backup(admin, { outDir: path.join(root, 'r8-bk-char'), idempotencyKey: 'k-r8-bk' });
+  const otherRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'mind-rollback-char-'));
+  const otherSvc = new MemoryService({ dshHome: otherRoot, characterId: 'luna' });
+  otherSvc.setConfig({ characterId: 'luna', entries: { admin: { permissions: ['memory.read','memory.admin'], allowedScopes: ['entry','shared','system','quarantine'] } } });
+  errCode(() => otherSvc.rollback({ characterId: 'luna', entryId: 'admin', actorId: 'x', sessionId: 's' }, { manifestPath: bk.manifestPath, idempotencyKey: 'k-r8-rb' }), 'E_FORBIDDEN');
+});
+
+test('R8-5: rollback restores verified snapshot even if backup file changes after snapshot (TOCTOU)', () => {
+  const { svc, root } = setup();
+  const a = svc.remember(main, { content: 'snapshot before', ...base, idempotencyKey: 'k-r8-sa' }).record;
+  const backupDir = path.join(root, 'r8-snap-bk');
+  const bk = svc.backup(admin, { outDir: backupDir, idempotencyKey: 'k-r8-sbk' });
+  const b = svc.remember(main, { content: 'snapshot after', ...base, idempotencyKey: 'k-r8-sb' }).record;
+  const origLoad = svc._loadState.bind(svc); let tampered = false;
+  svc._loadState = () => { const st = origLoad(); if (!tampered) { tampered = true; fs.appendFileSync(path.join(backupDir, 'journal.jsonl'), 'TAINTED-AFTER-SNAPSHOT'); } return st; };
+  const rb = svc.rollback(admin, { manifestPath: bk.manifestPath, idempotencyKey: 'k-r8-sroll' });
+  assert.equal(tampered, true); assert.ok(rb.deltaCommits >= 1);
+  assert.equal(svc.read(main, { id: a.id }).record.content, 'snapshot before');
+  errCode(() => svc.read(main, { id: b.id }), 'E_NOT_FOUND');
+  assert.equal(svc.verify(admin, { manifestPath: bk.manifestPath }).ok, false); // disk backup was tampered; restore used verified snapshot
+});
+
+test('R8-6: incremental export uses journal seq watermark, not timestamp', () => {
+  const { svc, root } = setup();
+  const a = svc.remember(main, { content: 'before watermark', ...base, idempotencyKey: 'k-r8-wa' }).record;
+  const wm = svc.verifyJournal(admin);
+  assert.ok(Number.isInteger(wm.lastSeq) && wm.lastSeq >= 1);
+  const b = svc.remember(main, { content: 'after watermark', ...base, idempotencyKey: 'k-r8-wb' }).record;
+  const exp = svc.export(admin, { outDir: path.join(root, 'r8-seq-exp'), sinceSeq: wm.lastSeq, idempotencyKey: 'k-r8-seqexp' });
+  const bundle = JSON.parse(fs.readFileSync(exp.path, 'utf8'));
+  assert.equal(bundle.sinceSeq, wm.lastSeq);
+  assert.equal(exp.manifest.sinceSeq, wm.lastSeq);
+  const recIds = bundle.commits.flatMap(c => c.changes?.records || []).map(r => r.id);
+  assert.ok(recIds.includes(b.id)); assert.ok(!recIds.includes(a.id));
+  const target = new MemoryService({ dshHome: fs.mkdtempSync(path.join(os.tmpdir(), 'mind-seq-imp-')) });
+  target.setConfig({ characterId: 'xiyue', entries: { ...DEFAULT_ENTRIES, admin: { permissions: ['memory.read','memory.admin'], allowedScopes: ['entry','shared','system','quarantine'] } } });
+  target.import(admin, { manifestPath: exp.manifestPath, dryRun: false, idempotencyKey: 'k-r8-seqimp' });
+  errCode(() => target.read(admin, { id: a.id }), 'E_NOT_FOUND');
+  assert.equal(target.read(admin, { id: b.id }).record.content, 'after watermark');
 });
