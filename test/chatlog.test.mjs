@@ -103,3 +103,31 @@ test('raw chatlog query case handling is consistent for single-word and multi-wo
   assert.equal(mixed.items.some(x => x.text === 'Hello APPLE Pie'), true);
   assert.equal(mixed.items.some(x => x.text === 'hello apple pie'), true);
 });
+
+test('raw chatlog security: seas/<sea> and chat root symlink escapes are rejected against trusted DSH_HOME', () => {
+  const mkOutside = (label) => {
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), 'mind-chat-outside-' + label + '-'));
+    const sdir = path.join(out, 's1'); fs.mkdirSync(sdir, { recursive: true });
+    fs.writeFileSync(path.join(sdir, '2026-12-20.jsonl'), JSON.stringify({ 时间: '2026-12-20 10:00:00', 侧: 'u', 序号: 1, 内容: 'outside secret apple' }) + '\n');
+    return out;
+  };
+  const checkRejected = (dshHome) => {
+    assert.equal(findChat(dshHome, 'xiyue', { query: 'apple' }).total, 0);
+    assert.equal(readChat(dshHome, 'xiyue', '2026-12-20:1:s1', 2).ok, false);
+    assert.equal(chatStats(dshHome, 'xiyue').rows, 0);
+  };
+  // seas/<sea> itself is an outside symlink
+  const home1 = fs.mkdtempSync(path.join(os.tmpdir(), 'mind-chat-sea-'));
+  fs.mkdirSync(path.join(home1, 'mind', 'seas'), { recursive: true });
+  fs.symlinkSync(mkOutside('sea'), path.join(home1, 'mind', 'seas', 'xiyue'));
+  checkRejected(home1);
+  // chat root is an outside symlink (sea dir itself is normal)
+  const home2 = fs.mkdtempSync(path.join(os.tmpdir(), 'mind-chat-root-'));
+  fs.mkdirSync(path.join(home2, 'mind', 'seas', 'xiyue'), { recursive: true });
+  fs.symlinkSync(mkOutside('chat'), path.join(home2, 'mind', 'seas', 'xiyue', 'chat'));
+  checkRejected(home2);
+  // normal directory/session still readable under the same boundary
+  const { dshHome } = fixture();
+  assert.equal(findChat(dshHome, 'xiyue', { query: 'apple' }).total, 3);
+  assert.equal(readChat(dshHome, 'xiyue', '2026-12-20:1:s1', 1).ok, true);
+});

@@ -17,7 +17,7 @@
 
 ```bash
 node --test test/bridge.test.mjs test/memory.test.mjs test/chatlog.test.mjs
-tests 53 / pass 53 / fail 0
+tests 54 / pass 54 / fail 0
 ```
 
 - `test/chatlog.test.mjs` 2 用例：旧 ref/日期/会话过滤、`findChat` 多词排序、`readChat` 上下文、只读（源文件字节不变）、插件工具层 `mind_find`/`mind_read` 输出。
@@ -36,3 +36,11 @@ tests 53 / pass 53 / fail 0
 - 多词查询与单词查询统一大小写：`queryWords` 对多词 `toLowerCase()`，`findChat` 对文本 `toLowerCase()` 后匹配，单词/多词/混合大小写结果一致。
 - 测试新增 2 例（共 4 例）：路径穿越（`.`/`..`/`../evil`/绝对路径）、符号链接会话目录逃逸、混合大小写单词与多词查询。
 - 最终测试：`node --test test/bridge.test.mjs test/memory.test.mjs test/chatlog.test.mjs` → **53/53 通过**。
+
+
+## sea / chat 根目录符号链接逃逸加固
+
+- `checkedSeaPaths()` 现在以可信 `DSH_HOME` 的真实路径为边界：`seas/<sea>` 与 `chat` 都必须真实存在于 `realpath(DSH_HOME)` 内；`findChat` 无 `sessionId` 时使用的 `listChats` 也走该校验。
+- `chatSessionDir()` 同时校验 `realpath(sessionDir)` 位于 `realpath(DSH_HOME)` 与已验证 `chat` 目录内；不再以 `realpath(chatRoot)` 作为安全基准。
+- 测试新增：`seas/<sea>` 指向外部目录、`chat` 指向外部目录时 `findChat`/`readChat`/`chatStats` 均拒绝读取；同一测试验证正常目录/会话仍可读。
+- 测试结果：`node --test test/bridge.test.mjs test/memory.test.mjs test/chatlog.test.mjs` → **54/54 通过**。
