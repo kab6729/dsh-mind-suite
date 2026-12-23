@@ -236,10 +236,31 @@ test('R8c: quarantine directory fsync failure -> E_STORAGE, cursor blocked, outb
   const name = '000000000001-dir-fsync.json';
   const msgPath = path.join(q.outbox, name);
   fs.writeFileSync(msgPath, raw);
-  const origFsync = fs.fsyncSync; let calls = 0;
-  fs.fsyncSync = function (fd) { calls++; if (calls === 2) { const e = new Error('EIO directory fsync'); e.code = 'EIO'; throw e; } return origFsync.call(fs, fd); };
+  const origFsync = fs.fsyncSync;
+  const quarantineReal = fs.realpathSync(q.quarantine);
+  let fileFsyncs = 0, dirFsyncs = 0, injected = 0, injectedPath = null;
+  fs.fsyncSync = function (fd) {
+    const st = fs.fstatSync(fd);
+    if (!st.isDirectory()) {
+      fileFsyncs++; // temp-file fsync must proceed normally
+      return origFsync.call(fs, fd);
+    }
+    dirFsyncs++;
+    let pathOfFd = null;
+    try { pathOfFd = path.resolve(fs.readlinkSync(`/proc/self/fd/${fd}`)); } catch {}
+    const isQuarantineDir = pathOfFd === null ? true : pathOfFd === quarantineReal;
+    if (isQuarantineDir && injected === 0) {
+      injected++; injectedPath = pathOfFd;
+      const e = new Error('EIO directory fsync'); e.code = 'EIO'; throw e;
+    }
+    return origFsync.call(fs, fd);
+  };
   try { assert.throws(() => q.receiveOnce(() => {}, { now: 100 }), e => e.code === 'E_STORAGE'); }
   finally { fs.fsyncSync = origFsync; }
+  assert.ok(fileFsyncs >= 1, 'temp-file fsync ran before directory fsync');
+  assert.equal(dirFsyncs, 1, 'the injected fsync was a directory fd, not a temp file');
+  assert.equal(injected, 1, 'injected exactly once on the quarantine directory');
+  if (injectedPath) assert.equal(injectedPath, quarantineReal);
   assert.equal(fs.existsSync(q.receiverFile), false); // cursor not advanced
   assert.equal(fs.readFileSync(msgPath).equals(raw), true); // original outbox unchanged
   const r = q.receiveOnce(() => {}, { now: 101 });
