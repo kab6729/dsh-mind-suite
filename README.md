@@ -2,8 +2,10 @@
 
 DSH Mind Suite — 以现有 DSH Mind 为根基的统一角色心智系统（设计阶段）。
 
-> 当前状态：**M1 设计 + MemoryService（第五轮 R1–R7 返修 + R8 定点修复 + R8b/R8c 复审补丁）；等待独立复审；未安装到本机、未迁移数据。**
+> 当前状态：**M1+M2 统一工程方案已修订；MemoryService / Principal v1 验签底座原型等待独立复审；未安装到本机、未迁移数据。**
 > 仓库当前为 **public**（审查读取需要）；可见性由主人手动维护，脚本不再改动；请勿扩散给无关人员。
+>
+> 2026-12-24 架构修订：D-07 Production 宿主签发/可信注入标记为 **External Dependency / Deferred Integration Gate**，不阻塞 Memory、Persona、Emotion、Relationship、Reasoning、Behavior、Expression、Core 和 Android 通信等主体模块；禁止用普通 Hook、preload、文件信箱或插件自签冒充宿主认证。
 
 ## 代码（初版 MemoryService）
 
@@ -21,7 +23,7 @@ DSH Mind Suite — 以现有 DSH Mind 为根基的统一角色心智系统（设
 - 第四轮补齐：`docs/M1/M1-round4-fixes.md`（conflict、export/import/backup/verify/rollback、legacy graph/diary → quarantine、bridge-queue Node 侧实现、兼容工具名测试）。
 - 第五轮复审返修：`docs/M1/M1-round5-fixes.md`（R1–R7：请求哈希/权限重查、mark_unknown 真实语义、import 预检、migrateLegacy dryRun 统计、BridgeQueue 重试/锁/恢复/损坏检测、测试）。
 - R8 定点修复：`docs/M1/M1-round8-fixes.md`（归档幂等重放、迁移重复节点冲突、导入引用完整性、回滚角色/TOCTOU、水位导出、ACK 损坏、quarantine 失败阻塞、processed 去重键、回归测试）。
-- 仍未完成：Android Kotlin 原生侧、宿主级主体认证（D-07）、其余旧工具逐字兼容（`mind_find`/`mind_read` 的 raw chatlog 语义已恢复）、旧数据全量迁移（roles/profiles/heart 等；raw chat 现可只读）、consolidate 摘要生成、向量检索。
+- 仍未完成：Android Kotlin 原生侧、D-07 Production 宿主认证接入（外部依赖/延期门禁）、其余旧工具逐字兼容（`mind_find`/`mind_read` 的 raw chatlog 语义已恢复）、旧数据全量迁移（roles/profiles/heart 等；raw chat 现可只读）、consolidate 摘要生成、向量检索。
 - 旧原文柜兼容记录：`docs/M1/M1-raw-chatlog-compat.md`。
 - 本机已安装的旧插件与运行数据未被修改；新插件未安装，数据未迁移。
 
@@ -30,6 +32,7 @@ DSH Mind Suite — 以现有 DSH Mind 为根基的统一角色心智系统（设
 - [差距表](docs/M1M2/00-gap-analysis.md)
 - [统一架构与接口契约](docs/M1M2/01-architecture-contracts.md)
 - [实施计划与文件清单](docs/M1M2/02-implementation-plan.md)
+- [D-07 宿主认证状态与外部依赖](docs/M1M2/D-07-host-auth-status.md)
 - [参考源码索引（原附件保存）](docs/M1M2/REFERENCE-SOURCES.md)
 
 > 按参考指南第一步，本轮只提交差距表/契约/计划；实现代码将在后续同一总工程检查点按依赖顺序提交。
@@ -66,7 +69,8 @@ DSH Mind Suite — 以现有 DSH Mind 为根基的统一角色心智系统（设
 - D-02 v2 存储布局/切换方案
 - D-03 旧数据归属与 quarantine 放行规则
 - D-04 entry_id 命名/注册
-- D-07 Android 桥接信任边界
+
+D-07 Production 宿主认证已转为 **External Dependency / Deferred Integration Gate**，不属于产品策略待确认项，也不阻塞主体模块；见 [D-07 宿主认证状态](docs/M1M2/D-07-host-auth-status.md)。
 
 P1（D-06 情绪→表现状态映射）与 P5（D-05 Persona 最终权威源）保持未确认，等对应模块接入时再定。其余 D-08..D-16 见 decision register。
 

@@ -3,6 +3,7 @@
 - 基线：`dsh-mind-suite` 提交 `f435d276b45e3870a7c8f43518873c4c533462b8`。
 - 依据：`REFERENCE-SOURCES (1).md`（参考项目源码索引与融合指南）、当前仓库已有实现/测试及 2026-12-24 架构决定修订。
 - 本轮按指南「第一步：先做差距表，不先写代码」执行；未修改实现代码。
+- 2026-12-24 架构修订：D-07 的插件侧 Principal v1 验签保留，Production 宿主签发/可信注入改为 External Dependency / Deferred Integration Gate；新增 Test / Development / Production 运行模式与统一授权接口契约。
 - 状态说明：`已实现` 表示当前仓库有实现且已有测试覆盖；`部分实现` 表示有部分代码/仅局部测试；`未实现` 表示当前仓库没有可运行实现；`仅设计/文档` 表示只有契约。
 
 ## 0. 决策状态（先区分结论、验证项与用户选择）
@@ -11,15 +12,23 @@
 
 1. **仓库分工**：`kab6729/dsh-mind-sea` 是正式开发仓库；从原始 main `748aff5cced7e0d0593c572a2d7e40d904d2207f` 建立 `m1` 分支作为正式开发基线。`kab6729/dsh-mind-suite` 是审查、测试、阶段快照仓库，保存对应开发提交的快照/diff/测试报告/审查记录，不是长期独立开发另一套记忆系统的正式仓库。
 2. **存储权威**：不得继续把独立 `mind/v2/journal` 作为第二套长期权威存储；必须基于原 Mind Sea 数据模型统一升级，Memory 只有一个权威数据源。
-3. **D-07 方向**：宿主签发 Ed25519 Principal；插件仅保存公钥并验证；验证失败 fail-closed。当前宿主代码没有现成的签发能力，需在宿主扩展接口中实现，插件不得自行伪造 Principal。
+3. **D-07 当前状态**：保留 Principal v1 协议、插件侧 Ed25519 公钥验签、权限检查和 fail-closed；Production 级宿主签发与可信注入是 **External Dependency / Deferred Integration Gate**。当前 DSH/DSHAPP 基线未提供可用接口；不得用插件 Hook、preload、文件信箱或插件内自签冒充宿主认证。
 4. **Android 仓库**：使用 `pht88888888/DSHAPP`（核对提交 `d72735e`）。优先通过插件化和现有宿主扩展接口实现；APK 原生修改不是默认方案，不得擅自引入必须卸载重装的方案。
 5. **向量模型**：先建立统一、可插拔 `EmbeddingProvider` 契约，保留本地和外部适配能力；当前不锁定具体模型。
+6. **运行模式**：Test / Development / Production 使用不同认证来源、密钥、issuer、audience 和环境标识；测试与开发身份不得被 Production 接受，Production 不自动降级。
+7. **统一授权**：所有模块只使用统一授权接口；权限由可信认证上下文提供，不读取模型参数、工具 arguments 或调用方填写的 `source` 作为权限依据。
+8. **安全边界**：等级 A（防止模型/参数伪造）与等级 B（防止恶意插件盗用身份）分开记录；普通 Hook、隐藏字段和 0600 文件不能宣称实现等级 B。
+
+### 外部依赖 / 延期集成门禁
+
+- **D-07 Production 宿主签发与可信注入**：保留为长期生产安全依赖，当前标记为 External Dependency / Deferred Integration Gate。依据已核查：DSH `ToolExecutionInput` 没有 Principal；普通插件 Hook 不是受信签发层；DSHAPP 现有文件命令信箱无认证；Node 插件与宿主共享进程/Android UID；Android Keystore 也不能单独解决执行上下文绑定和签名请求授权。
+- 该依赖不再阻塞 Memory、Persona、Emotion、Relationship、Reasoning、Behavior、Expression、Core 和 Android 通信等主体模块的开发；但任何真实数据/生产操作在没有宿主签发的有效 Principal 时必须 fail-closed。
+- 未来宿主需要提供真实执行身份绑定、受保护签名器和可信注入/调用边界；详见 `docs/M1M2/D-07-host-auth-status.md`。普通插件内自签、preload、monkey patch、文件信箱均列为禁止的替代认证路线。
 
 ### 仍需技术验证（不是用户未决定）
 
-- 宿主真实签发位置与插件扩展接口：当前 DSH `ToolExecutionInput` 只有 `callId/rootCallId/name/arguments/agent/parent/signal` 等字段，没有签名 Principal；DSHAPP `EngineManager` 通过文件信箱与内置插件/配置装配，未发现通用 Principal 签发服务。需确定宿主侧（DSH 运行时/DSHAPP host）新增签发服务、注入位置及保护方式。
-- 密钥保护与生命周期：Android Keystore/硬件支持可用性、私钥导入/生成方式、nonce 防重放持久化、密钥轮换、吊销与清理。
-- Android 插件化接入点：Node 插件 bundle、`EngineManager` 命令信箱、`feature/bubble`/`bridge/transport` 之间可复用的宿主扩展接口；新队列原生端落点与真机构建可行性。
+- D-07 密钥保护与生命周期（属于外部依赖）：Android Keystore/硬件支持可用性、私钥导入/生成、公钥分发、nonce 持久化、密钥轮换、吊销与清理；不阻塞主体模块。
+- Android 通信接入点（非身份认证）：Node 插件 bundle、`EngineManager` 命令信箱、`feature/bubble`/`bridge/transport` 之间可复用的传输/队列接口；可靠事件队列原生端落点与真机构建可行性。文件信箱只能作为通信基础研究，不能作为可信签名通道。
 - EmbeddingProvider 候选模型验证：中英文检索效果、体积、RAM、Android 可行性、许可证、成本、速度、离线降级；结果决定默认 provider，不锁定模型。
 - 原 Mind Sea 数据模型的统一升级实现：旧数据迁移映射、权威存储布局、journal 是否有派生索引用途、锁/崩溃恢复改造。
 - 隔离备份副本是否适用：T0-B 副本可用于隔离迁移核对；不得触碰真实数据。
@@ -51,8 +60,11 @@
 | raw chatlog 路径安全 | `lib/chatlog.js` | Flash Presets 风格安全边界 | 已实现 | DSH_HOME→seas→chat→session→文件逐级检查、O_NOFOLLOW、fd 路径校验、fail-closed 已有测试 | 否 |
 | 旧数据全量迁移（节点/边/日记/原文/roles/profiles/bindings/heart/索引） | `lib/service.js` `migrateLegacy` | Lazarus、原 M1 | 部分实现 | 仅 graph 节点/边与 diary 进 quarantine；roles/profiles/bindings/heart/raw chat 全量迁移、原文对账、增量迁移/重试未完成（按原 Mind Sea 模型统一升级） | 是 |
 | 迁移备份/增量/回滚/水位 | `lib/service.js` `export/import/backup/verify/rollback` | Lazarus、Flash Presets | 部分实现 | v2 journal 备份/回滚/seq 水位已有测试；与旧数据全量迁移的 `watermark/` 对账及 M3 真实切换未完成 | 是 |
-| D-07 宿主级身份认证 | 当前仅有 owner 0600 配置 + CLI（`lib/service.js`、`bin/mind-admin.mjs`） | Flash Presets | 未实现 | **方向已定**：宿主签发 Ed25519 Principal，插件仅公钥验签、失败 fail-closed；当前宿主接口无签发能力，需在 DSH/DSHAPP 扩展接口实现，插件不得自签；详见 01 §3 | 是 |
-| 三级权限（角色/入口/主体）、防伪造 entryId | `lib/service.js` 配置表检查 | Flash Presets | 部分实现 | 服务层有 entry 配置权限；入口身份不由宿主证明；检索/Bridge 未统一接入 | 是 |
+| D-07 宿主级身份认证 | 插件侧验签/门禁原型（正式 `m1`：`lib/principal.js`、`lib/auth-gate.js`、`lib/authority.js`）；生产宿主签发未实现 | Flash Presets | 部分实现（仅插件侧） | **状态调整**：Principal v1 协议、验签、权限检查和 fail-closed 保留；Production 宿主签发/可信注入为 **External Dependency / Deferred Integration Gate**，不阻塞其它模块；不得用插件自签、Hook、preload 或文件信箱冒充；详见 `docs/M1M2/D-07-host-auth-status.md` | 是（生产接入时） |
+| 运行模式（Test / Development / Production） | 无；仅已有测试密钥/固定向量 | 原 M1、本契约 | 未实现 | 需要独立测试签发器、显式开发模式与 Production 宿主认证；模式隔离和禁止降级尚未实现 | 是 |
+| 统一授权接口（AuthContext / 模式来源） | `lib/service.js`、`lib/auth-gate.js`、`lib/bridge-queue.js` 局部检查 | Flash Presets | 部分实现 | 模块尚未统一通过同一授权接口；入口/角色/会话/主体/操作需由可信认证上下文提供，重放必须重新授权 | 是 |
+| 恶意插件身份隔离（等级 B） | 无 | 本次技术验证 | 未实现/外部依赖 | 同 Node 进程、同 Android UID 的普通插件可读取注入 token 或直接请求签名；需插件沙箱、独立进程、宿主代执行或受控签名服务调用机制 | 是（长期） |
+| 三级权限（角色/入口/主体）、防伪造 entryId | `lib/service.js` 配置表检查 | Flash Presets | 部分实现 | 服务层有 entry 配置权限；入口身份不由宿主证明；检索/Bridge 未统一接入；Production 权限依赖 D-07 外部认证 | 是 |
 | Shared 授权/撤销/敏感保护/历史访问 | `lib/service.js` share 流程、restricted/sensitive、revisionList | 原 M1 | 部分实现 | 基本流程已有测试；与统一 Principal、Android 事件权限、Retrieval 历史访问未统一 | 是 |
 | 幂等重放权限复查 | `lib/service.js` `_checkIdem` | 原 M1 | 已实现 | 归档重放/权限撤销/受限撤回有测试；跨模块统一幂等契约未建立 | 是 |
 | 文件锁/原子写入/崩溃恢复 | `lib/service.js` journal 帧/checkpoint、`lib/bridge-queue.js` | Flash Presets | 部分实现 | Memory/Bridge 有锁、fstat、fsync、ACK 校验；跨平台 `/proc` 存活检测未验证；Memory 与 Bridge 锁实现不统一 | 是 |
@@ -63,9 +75,9 @@
 | 机制 | 当前实现文件 | 参考来源 | 状态 | 缺口 | 是否需改 |
 |---|---|---|---|---|---|
 | Node 侧可靠事件队列（不可变消息/ACK/重试/去重/死信） | `lib/bridge-queue.js` | Flash Presets、原 M1 设计 | 部分实现 | 有 Node 参考实现与测试；与插件生命周期/真实 DSH 宿主接线未完成 | 是 |
-| Android Kotlin 原生通信 | 独立 DSHAPP 仓库（`pht88888888/DSHAPP`，核对提交 `d72735e`）；审查仓库无 Kotlin | 原 M1、Bili Whale | 未实现 | **仓库已定**；优先插件化/现有宿主扩展，APK 原生修改非默认；当前无原生队列/协议装配/真机测试，宿主签发与队列接入点需技术验证 | 是 |
+| Android Kotlin 原生通信 | 独立 DSHAPP 仓库（`pht88888888/DSHAPP`，核对提交 `d72735e`）；审查仓库无 Kotlin | 原 M1、Bili Whale | 未实现 | **仓库已定**；职责是事件传输、队列、ACK、重试、去重、死信和恢复，不以 command mailbox 作为身份签发通道；当前无原生队列/协议装配/真机测试；Production 身份依赖 D-07 外部宿主 | 是 |
 | 现有 bubble 三文件定位 | `docs/M1/event-spec.md` 记录保留；当前仓库无原生实现 | 原 Mind Sea / DSH Android | 仅设计 | 需要保持 `bubble-cmd/result/state` 语义，新队列并行接入 | 是 |
-| Bridge 身份与事件权限统一 | 无 | Flash Presets | 未实现 | 消息中的 characterId/entryId 尚未绑定宿主 Principal；需与 Memory 权限统一验签 | 是 |
+| Bridge 身份与事件权限统一 | 无 | Flash Presets | 未实现 | 消息中的 characterId/entryId 尚未绑定宿主 Principal；Production 接入后需与 Memory 统一验签/授权；Test/Development 身份不得进入生产 | 是 |
 
 ## 3. Retrieval 与 Consolidation
 
