@@ -137,6 +137,14 @@ Principal {
 - Production 验证器必须显式拒绝 Test/Development 的 issuer/audience/环境标识、kid 或测试密钥；开发模式与测试模式不能通过切换配置自动升格为 Production。
 - 模式切换不改变 Memory 数据或授权规则；未知归属数据仍按 `quarantine` 处理。
 
+**检查点 1 当前实现对应（`dsh-mind-sea/m1`）**
+
+- `lib/runtime-mode.js`：`MODES`/模式策略、模式与数据根目录绑定、`resolveDataPath`/`ensureDataDir` 路径安全检查；Test/Development 通过启动环境 `DSH_MIND_MODE` 选择，Production 通过 `resolveRuntimeMode({ hostModeProvider })` 要求宿主提供的受信 mode 证明；当前插件没有宿主 provider 时 Production 失败关闭。
+- `getRuntimeMode()` 在进程内首次解析后缓存，运行中修改环境变量不能切换；`configureMindDataRoot()` 将 Mind 存储绑定到模式根目录，尝试切换到另一模式会报 `E_MODE_MISMATCH`。
+- 数据根目录为 `<DSH_HOME>/mind-modes/<mode>/`，要求真实目录、owner、`07777 == 0700`；数据子路径由 `resolveDataPath`/`ensureDataDir` 检查路径穿越、符号链接和真实路径。Test/Development/Production 各用独立目录、security、nonce 与 authority 策略。
+- `lib/auth-context.js`：`createAuthContext`、`Authorizer.decide/authorize/sourceFor`；`lib/auth-gate.js` 使用 mode-aware 策略、AuthContext 和 Authorizer，工具、HTTP、背景入口经同一 Authorizer。
+- 本轮不宣称 Production 宿主签发已接入；Production 真实宿主 Provider 仍属外部依赖，最终在检查点 9 验证。
+
 ### 3.4 统一授权接口
 
 所有模块（Memory、Persona、Emotion、Relationship、Reasoning、Behavior、Expression、Core、Android 通信）从一开始只通过同一授权接口做权限判断：

@@ -46,10 +46,10 @@
 5. **Reasoning、Behavior、Expression**：证据检索、事实/推测/未知、人格自主拒绝/权限拒绝/平台拒绝分离；主动行为调度、冷却/频率/权限；动作意图与语气表达。
 6. **Core 中枢和统一事件流程**：模块注册/生命周期/事件总线/会话协调/权限协调/状态协调/模型路由与成本统计；一次事件一次 `AnalysisArtifact` 多模块复用；模块真实接线。
 7. **Android 双向通信**：Kotlin 可靠队列、ACK/重试/去重/死信/恢复、状态同步，bubble 三文件并存、生命周期装配；不把 command mailbox 当身份认证；Test/Development 按模式认证，Production 身份待 D-07 接入。
-8. **全模块集成、故障注入、备份恢复和最终验收**：跨入口越权、模式隔离、权限撤销重放、全量迁移对账、三路检索、摘要追溯、Android 崩溃恢复、并发/幂等、备份恢复、旧插件兼容；形成统一内部最终报告。
-9. **D-07 真实宿主认证接入及生产安全验收**：接入真实宿主签发的 Principal 与可信注入/调用边界，验证等级 A；如宣称等级 B，还需插件沙箱/独立进程/宿主代执行隔离。该检查点可与 1–8 并行研究，但不得用 Test/Development/插件自发 token 冒充；Production 最终安全验收需在此完成。
+8. **全模块集成、故障注入、备份恢复和生产前验证**：跨入口越权、模式隔离、权限撤销重放、全量迁移对账、三路检索、摘要追溯、Android 崩溃恢复、并发/幂等、备份恢复、旧插件兼容；形成统一内部最终报告。
+9. **D-07 生产宿主接入与安全验收**：接入真实宿主签发的 Principal 与可信注入/调用边界，验证等级 A；如宣称等级 B，还需插件沙箱/独立进程/宿主代执行隔离。该检查点可与 1–8 并行研究，但不得用 Test/Development/插件自发 token 冒充；Production 最终安全验收需在此完成。
 
-最终报告在检查点 8 与 9 的验证完成后统一出具；D-07 未接入时只能报告主体模块的 Test/Development/隔离验收，不能宣布 Production 认证通过。
+检查点 8 与 9 完成后，才进行 M1+M2 统一最终验收；D-07 未接入时只能报告主体模块的 Test/Development/隔离验收，不能宣布 Production 认证通过。
 
 ## 3. 拟修改/新增文件清单（目标）
 
@@ -67,7 +67,7 @@
 
 ### 代码（`lib/`）
 - `lib/core/`：`event-bus.js`、`analysis.js`、`router.js`、`cost.js`、`registry.js`
-- 统一授权/模式：在正式 `m1` 现有 `lib/principal.js`、`lib/auth-gate.js`、`lib/authority.js`、`lib/secure-file.js` 上演进（Principal v1 协议不改）；新增 `lib/auth-context.js`（或等价模块）提供模式来源、`AuthContext`/`Authorizer` 和统一错误码，不再新建第二套 auth 树
+- 统一授权/模式：`lib/runtime-mode.js`（模式、可信来源、根目录隔离）、`lib/auth-context.js`（AuthContext/Authorizer）、`lib/auth-gate.js`（mode-aware 验签/门禁）；在正式 `m1` 现有 `lib/principal.js`、`lib/authority.js`、`lib/secure-file.js` 上保留并接入，不新建第二套 auth 树；`lib/mind.js` 通过 `configureMindDataRoot` 绑定模式根目录
 - `lib/storage/`：`authority.js`（单一 Memory 权威存储适配）、`journal.js`、`lock.js`、`atomic.js`、`recovery.js`
 - `lib/service.js`：保留既有 MemoryService API，接入统一 auth/storage/错误规范
 - `lib/index.js`：工具层接入 Principal；保留兼容工具；按权限暴露
@@ -86,6 +86,7 @@
 ### 测试
 - `test/memory.test.mjs`、`test/bridge.test.mjs`、`test/chatlog.test.mjs`（保留）
 - `test/auth.test.mjs`（Principal 伪造/角色入口主体/权限撤销/重放）
+- `test/auth-modes.test.mjs`（AuthContext/Authorizer、三模式、根目录隔离、跨模式拒绝）
 - `test/migration.test.mjs`（全量/增量/幂等/失败恢复/rollback/隔离副本）
 - `test/retrieval.test.mjs`（keyword/graph/vector 联合、索引损坏回退、权限过滤）
 - `test/consolidation.test.mjs`（摘要原文回链、冲突保护、dryRun、revision/rollback）
