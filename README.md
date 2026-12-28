@@ -33,6 +33,7 @@ DSH Mind Suite — 以现有 DSH Mind 为根基的统一角色心智系统（设
 - [统一架构与接口契约](docs/M1M2/01-architecture-contracts.md)
 - [实施计划与文件清单](docs/M1M2/02-implementation-plan.md)
 - [D-07 宿主认证状态与外部依赖](docs/M1M2/D-07-host-auth-status.md)
+- [M1 最终实现报告](docs/M1M2/M1-FINAL-REPORT.md)
 - [参考源码索引（原附件保存）](docs/M1M2/REFERENCE-SOURCES.md)
 
 > 按参考指南第一步，本轮只提交差距表/契约/计划；实现代码将在后续同一总工程检查点按依赖顺序提交。
