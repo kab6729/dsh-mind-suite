@@ -2,11 +2,11 @@
 
 - 正式仓库：https://github.com/kab6729/dsh-mind-sea
 - 开发分支：`m1`
-- 当前代码提交：`0c8a17be9fede8746a65c373f079dba1f97aacd6`
-- 前一提交：`b5c2977a3a1d3495f29febf76cc719d31fe6e431`
+- 当前代码提交：`4dff07c8c2bc6fcdec9cd008e955f6c6898a5d0c`
+- 前一提交：`0c8a17be9fede8746a65c373f079dba1f97aacd6`
 - 历史代码基线：`5ae5a45be4c1426ca635cf6fe10fb470d9d1b00f`
 - `main` 仍为：`748aff5cced7e0d0593c572a2d7e40d904d2207f`
-- 比较链接：https://github.com/kab6729/dsh-mind-sea/compare/5ae5a45be4c1426ca635cf6fe10fb470d9d1b00f...0c8a17be9fede8746a65c373f079dba1f97aacd6
+- 比较链接：https://github.com/kab6729/dsh-mind-sea/compare/5ae5a45be4c1426ca635cf6fe10fb470d9d1b00f...4dff07c8c2bc6fcdec9cd008e955f6c6898a5d0c
 
 ## 背景
 
@@ -46,6 +46,15 @@ M1 代码审查在 `5ae5a45` 通过后，手机端实际替换 1.2.0 时出现�
   - `Authorizer` 在 `modeContext.source === 'plugin-local'` 的 legacy 数据根中允许访问该根下已有数据域（如 `xiyue`），测试模式仍只允许 `global`。
 - 目的：人设面板能读取 `$DSH_HOME/mind/profiles/global.md`；旧绑定使用的 `xiyue` 域在显式归属迁移后能被本机 Plugin-Local 访问。
 
+## `4dff07c` — feat(m1): add explicit legacy ownership claim CLI
+
+- 文件：`bin/mind-legacy-claim.mjs`
+- 提供操作者显式执行的 legacy ownership 认领，默认 dry-run，`--apply` 才修改。
+- 修改前先备份整个 mind 根目录；只补缺失的 `characterId/entryId/privacyScope`，不改原文、ID、关系、时间、来源。
+- 已在本机实际执行：`global` 1 条、`xiyue` 49 条、根 graph 35 条、日记 5+14 行补上 `plugin-local/plugin-local/entry` 归属；备份：
+  `/data/user/0/com.dsh.android/files/home/.dsh/backup-sync/mindsea-legacy-claim-2026-12-29T00-40-09-372Z`
+- 这不是自动迁移；真实生产环境应由操作者显式运行。
+
 ## 当前仍需确认的边界
 
 - 旧 1.1.0 的 `mind_graph` 节点没有 `characterId/entryId`，代码按 M1 规则放入 quarantine；当前列表为空属于预期隔离，不是删除。原始数据和备份都在。
@@ -66,6 +75,7 @@ node --test test/principal.test.mjs test/nonce.test.mjs test/http-auth.test.mjs 
 ## 本机构建
 
 - 版本：`1.2.0`
-- 安装包 SHA-256：`a31c5e1d5f053ec3ab69e83f4bf866f7d1f59a975bd925ab5c603c5b74e87f51`
-- 本机备份：`/data/user/0/com.dsh.android/files/home/.dsh/backup-sync/mindsea-persona-read-20261229-083935`
+- 安装包 SHA-256：`d3b9593aa31445089c56e41d6e2e2a2f2e5c695ed5725f5049431ed3239b4b28`
+- 本机最新备份：`/data/user/0/com.dsh.android/files/home/.dsh/backup-sync/mindsea-claim-tool-20261229-084027`
+- legacy claim 前备份：`/data/user/0/com.dsh.android/files/home/.dsh/backup-sync/mindsea-legacy-claim-2026-12-29T00-40-09-372Z`
 - 未修改 `main`；未修改 APK；未自动迁移真实数据。
