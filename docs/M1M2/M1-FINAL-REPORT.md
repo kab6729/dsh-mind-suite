@@ -5,7 +5,7 @@
 - 最终代码提交：`5ae5a45be4c1426ca635cf6fe10fb470d9d1b00f`
 - 父提交：`c6604c8e29b4129d9d81685be516827b68ccc77f`
 - `main` 保持：`748aff5cced7e0d0593c572a2d7e40d904d2207f`
-- 预发布包：`dsh-mind-sea-1.2.0.tgz`（SHA-256 5d62cce7a842e485b93e8b1def2c5be0f9733d57f803ee44c02d3c017bcc1ca7）
+- 预发布包：`dsh-mind-sea-1.2.0.tgz`（SHA-256 ee14e1f2a8680db1bc8ae689ec4f1fc7d556a1e928b94322c29cdd7b3123b574）
 
 ## 已实现并接线
 
