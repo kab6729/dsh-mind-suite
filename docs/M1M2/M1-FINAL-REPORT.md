@@ -2,10 +2,10 @@
 
 - 日期：2026-12-29
 - 正式仓库：`kab6729/dsh-mind-sea` / `m1`
-- 最终代码提交：`5ae5a45be4c1426ca635cf6fe10fb470d9d1b00f`
-- 父提交：`c6604c8e29b4129d9d81685be516827b68ccc77f`
+- 最终代码提交：`72c66102f995ddb870f5145fd686b5076ce921fd`
+- 父提交：`5ae5a45be4c1426ca635cf6fe10fb470d9d1b00f`
 - `main` 保持：`748aff5cced7e0d0593c572a2d7e40d904d2207f`
-- 预发布包：`dsh-mind-sea-1.2.0.tgz`（SHA-256 ee14e1f2a8680db1bc8ae689ec4f1fc7d556a1e928b94322c29cdd7b3123b574）
+- 预发布包：`dsh-mind-sea-1.2.0.tgz`（SHA-256 8eaff8b186222f9d34752c4eb7d9b9b2c407b8fd273075a400e1d2e99b937399）
 
 ## 已实现并接线
 
