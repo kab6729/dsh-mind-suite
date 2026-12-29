@@ -80,3 +80,12 @@ P1（D-06 情绪→表现状态映射）与 P5（D-05 Persona 最终权威源）
 - 本仓库当前仅归档设计/审查文档；**未修改** DSH 运行数据、未迁移、未改代码。
 - 正式迁移前仍需重新备份、隔离副本验证、用户批准；M2/M3 尚未开始。
 - 文档内的路径/命令/行号基于 2026-12-23/24 的运行态与 M0 审查基线。
+
+
+## M1/M2 最终研究与实施方案
+
+- [FINAL-ARCHITECTURE.md](docs/M1M2/FINAL-ARCHITECTURE.md)
+- [FINAL-GAP-MATRIX.md](docs/M1M2/FINAL-GAP-MATRIX.md)
+- [FINAL-IMPLEMENTATION-PLAN.md](docs/M1M2/FINAL-IMPLEMENTATION-PLAN.md)
+- [FINAL-REFERENCE-MAPPING.md](docs/M1M2/FINAL-REFERENCE-MAPPING.md)
+- [FINAL-ACCEPTANCE.md](docs/M1M2/FINAL-ACCEPTANCE.md)
