@@ -79,3 +79,14 @@ node --test test/principal.test.mjs test/nonce.test.mjs test/http-auth.test.mjs 
 - 本机最新备份：`/data/user/0/com.dsh.android/files/home/.dsh/backup-sync/mindsea-claim-tool-20261229-084027`
 - legacy claim 前备份：`/data/user/0/com.dsh.android/files/home/.dsh/backup-sync/mindsea-legacy-claim-2026-12-29T00-40-09-372Z`
 - 未修改 `main`；未修改 APK；未自动迁移真实数据。
+
+
+## v1.2.1 巩固状态修复
+
+- Commit：`a10a95e177bb5bdc41577bf71f78b4bb6a710c86`
+- Parent：`4dff07c8c2bc6fcdec9cd008e955f6c6898a5d0c`
+- `main` 未修改。
+- 修复：`/consolidate` 与后台巩固应用后写入 `lastConsolidateDate/lastConsolidateAt`，并按 `abstractOnConsolidate` 执行抽象；此前只调用 MemoryService 巩固，未更新运行状态，设置页点击巩固后看不到变化。
+- 测试：`test/plugin-local.test.mjs` 增加 Plugin-Local `/consolidate` 后状态日期断言；完整本地测试 41 pass / 0 fail。
+- Release：https://github.com/kab6729/dsh-mind-sea/releases/tag/v1.2.1
+- 安装包 SHA-256：`4037728d63518734d8e297fea435143d9da0f28e6e2d9e63f997dac6a671077b`
